@@ -1,0 +1,172 @@
+{
+  "ollama_url": "http://127.0.0.1:11434",
+  "model": "hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:UD-IQ4_XS",
+  "num_ctx": 16384,
+  "brains": {
+    "small": "",
+    "_note": "뒤에서 하는 잡일(앞부분 요약·장기 기억·그림 설명 한 줄)만 맡는 작은 두뇌의 올라마 이름. 비우면 전부 model 하나로. 본부장님께 드리는 답은 언제나 model. small_num_ctx(숫자)를 더 적으면 작은 두뇌에 보내는 길이, 없으면 num_ctx."
+  },
+  "port": 8090,
+  "admin_port": 8091,
+  "data_dir": "C:/VTM/chaseonu/data",
+  "log_file": "",
+  "context_ratio": 0.55,
+  "memory_every_user_turns": 6,
+  "session_days": 30,
+  "lock_after_failures": 5,
+  "lock_minutes": 15,
+  "trust_local_approval": true,
+  "setup_local_only": true,
+  "cookie_secure": "auto",
+  "upstream_timeout_sec": 600,
+  "room": { "ratio": 0.6, "auto": true, "quiet_sec": 20 },
+  "finish": { "stall_sec": 180, "max_wakes": 3 },
+  "photo": { "request_kb": 900, "model_edge": 1120, "one_by_one_from": 3, "answer_tokens": 600, "signal_sec": 3 },
+  "generation": {
+    "repeat_penalty": 1.1,
+    "repeat_last_n": 256,
+    "frequency_penalty": 0.1,
+    "presence_penalty": 0.0,
+    "num_predict_once": 4096
+  },
+  "jobs_idle_sec": 20,
+  "socket_timeout_sec": 30,
+  "empty_conv_cleanup_hours": 24,
+  "vision_cache_sec": 60,
+  "tools": {
+    "files_dir": "C:/VTM/chaseonu/자료",
+    "images_dir": "C:/VTM/chaseonu/그림",
+    "videos_dir": "C:/VTM/chaseonu/영상",
+    "comfy_url": "http://127.0.0.1:8188",
+    "comfy_workflow": "C:/VTM/chaseonu/comfy_workflow.json",
+    "comfy_placeholder": "{{PROMPT}}",
+    "search_order": ["bing", "daum", "ddg"],
+    "search_bing_base": "https://www.bing.com/search",
+    "search_daum_base": "https://search.daum.net/search",
+    "search_base": "https://html.duckduckgo.com/html/",
+    "search_lite_base": "https://lite.duckduckgo.com/lite/",
+    "timeout_sec": 30,
+    "result_max_chars": 4000,
+    "max_calls_per_answer": 3,
+    "python": "",
+    "pc_work_dir": "C:/VTM/chaseonu/손",
+    "pc_shell": [],
+    "pc_run_timeout_sec": 600,
+    "pc_output_max_chars": 8000,
+    "comfy_dir": "C:/chaseonu/comfy/ComfyUI_windows_portable/ComfyUI",
+    "comfy_workflows_dir": "C:/VTM/chaseonu/워크플로",
+    "comfy_edit_workflow": "C:/VTM/chaseonu/워크플로/edit.json",
+    "size_check_hosts": "huggingface.co,civitai.com",
+    "download_allow_origin": "",
+    "comfy_max_download_gb": 2000,
+    "comfy_download_timeout_sec": 7200,
+    "model_alternates": [],
+    "download_retry_wait_sec": 2,
+    "download_retry_tries": 20,
+    "disk_margin_gb": 2,
+    "comfy_install_root": "C:/chaseonu",
+    "comfy_gpu": "auto",
+    "brain_test_timeout_sec": 900,
+    "comfy_edit_timeout_sec": 600,
+    "comfy_image_timeout_sec": 420,
+    "git_command": [],
+    "comfy_text_guard": false,
+    "civitai_nsfw": "",
+    "model_try_after": true,
+    "browser_profile_dir": "C:/chaseonu/browser-profile",
+    "browser_shots_dir": "C:/chaseonu/browser-shots",
+    "browser_download_dir": "C:/chaseonu/손/내려받음",
+    "browser_headless": false,
+    "browser_executable": "",
+    "browser_sandbox": true,
+    "browser_shots_keep": 200,
+    "browser_shots_hours": 72,
+    "browser_act": true,
+    "browser_max_steps": 80,
+    "browser_grant_idle_sec": 7200,
+    "browser_company_hosts": [],
+    "hand_max_per_answer": 3,
+    "hand_result_model_chars": 3000
+  },
+  "protected_paths": [],
+  "in_use_flag": "C:/VTM/chaseonu/IN_USE.flag",
+  "in_use_idle_sec": 1800,
+  "in_use_check_sec": 15,
+  "connectors": {
+    "kling": {
+      "enabled": false,
+      "url": "https://kling.ai/mcp/plugin"
+    },
+    "topview": {
+      "enabled": false,
+      "url": "https://mcp.topview.ai/mcp"
+    },
+    "elevenlabs": {
+      "enabled": false,
+      "url": "https://api.elevenlabs.io/v1/mcp",
+      "rest_base": "https://api.elevenlabs.io",
+      "audio_dir": "C:/VTM/chaseonu/손/소리",
+      "credits_per_char": 1.0,
+      "estimate": {
+        "_note": "「추정」 글 읽기 말고 견적 도구가 없는 생성의 카드용 예상치. 0 = 미정 → 카드 없이 막음",
+        "creative_transcribe_audio": 0,
+        "eleven_sound_effect": 0,
+        "eleven_music": 0,
+        "eleven_transcribe": 0
+      }
+    },
+    "timeout_sec": 25,
+    "estimate_kling": {
+      "_note": "「추정」 — 클링 MCP 에 견적 도구가 보이지 않아 카드용 예상치를 표로 둔다. 설치 뒤 클링 화면 가격으로 고친다. 실제 쓴 양은 작업 과금 조회(query_tasks)로 고쳐 적는다.",
+      "text_to_image": 0,
+      "image_to_image": 0,
+      "text_to_video": 0,
+      "image_to_video": 0,
+      "omni_ref_video": 0
+    }
+  },
+  "credit_limits": {
+    "kling": {
+      "daily_limit": 500,
+      "month_reset_day": 1
+    },
+    "topview": {
+      "daily_limit": 100,
+      "month_reset_day": 2,
+      "monthly_grant": 500
+    },
+    "elevenlabs": {
+      "daily_limit": 20000,
+      "month_reset_day": 1
+    }
+  },
+  "google": {
+    "enabled": false,
+    "client_id": "",
+    "client_secret": "",
+    "reject_accounts": [
+    ],
+    "allow_send": true,
+    "allow_delete": true,
+    "time_zone": "Asia/Seoul",
+    "upload_dirs": [
+      "C:/VTM/chaseonu/손/편집",
+      "C:/VTM/chaseonu/그림",
+      "C:/VTM/chaseonu/자료"
+    ]
+  },
+  "media_edit": {
+    "enabled": false,
+    "out_dir": "C:/VTM/chaseonu/손/편집",
+    "allow_dirs": [
+      "C:/VTM/chaseonu/자료",
+      "C:/VTM/chaseonu/그림",
+      "C:/VTM/chaseonu/손/편집",
+      "C:/VTM/chaseonu/손/소리",
+      "C:/VTM/chaseonu/data/attachments"
+    ],
+    "ffmpeg": "",
+    "timeout_sec": 600,
+    "download_max_mb": 500
+  }
+}

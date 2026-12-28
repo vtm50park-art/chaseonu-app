@@ -1,0 +1,21 @@
+{
+ "_note": "영상 만들기(comfy_video)가 쓰는 모델 묶음 — 허깅페이스 공개 API 값(2026-12-23 확인). 받기 카드 · 모델 받는 한 줄 · 흐름이 모두 이 표 하나를 쓴다. best 묶음에는 LTX-2.x Community License 와 LTX 사용 정책이 적용된다.",
+ "sets": {
+  "best": "화질용 · LTX-2.5 dev",
+  "fast": "빠른 시험용 · Wan 2.2",
+  "finish": "마무리 · 크게 다듬기 + 장면 사이 채우기"
+ },
+ "files": [
+  {"key": "ltx_model", "set": "best", "repo": "unsloth/LTX-2.5-GGUF", "revision": "ac3c540c6025903784336e99b2dc179385c4c3b7", "path": "diffusion_models/ltx-2.5-22b-dev-transformer-bf16.safetensors", "folder": "diffusion_models", "bytes": 42018190584, "sha256": "792a2bad501ca03262c0bc2ce7a2949e85b142ce18e30894aad5bc849c8e7584"},
+  {"key": "ltx_text", "set": "best", "repo": "unsloth/LTX-2.5-GGUF", "revision": "ac3c540c6025903784336e99b2dc179385c4c3b7", "path": "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors", "folder": "text_encoders", "bytes": 26263858182, "sha256": "ef7243612fdae7a75cb4d5cee9433e81380675fb6c213bd98ae74a9cd16561d1"},
+  {"key": "ltx_video_vae", "set": "best", "repo": "unsloth/LTX-2.5-GGUF", "revision": "ac3c540c6025903784336e99b2dc179385c4c3b7", "path": "vae/ltx-2.5-video-vae-conv-bf16.safetensors", "folder": "vae", "bytes": 1452269922, "sha256": "685b06ee3d9b2039647698fc4ea33175112462fc374e2777312c907897dfce8d"},
+  {"key": "ltx_audio_vae", "set": "best", "repo": "unsloth/LTX-2.5-GGUF", "revision": "ac3c540c6025903784336e99b2dc179385c4c3b7", "path": "vae/ltx-2.5-audio-vae-bf16.safetensors", "folder": "vae", "bytes": 364866540, "sha256": "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"},
+  {"key": "wan_high", "set": "fast", "repo": "Comfy-Org/Wan-2.2", "revision": "5df3a4a3ed0628002308022198249dbbbd045d09", "path": "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp16.safetensors", "folder": "diffusion_models", "bytes": 28577914792, "sha256": "c21c21efa368d529a982a7d89dd11d86608b5937cae9a125d0ffe5491918a100"},
+  {"key": "wan_low", "set": "fast", "repo": "Comfy-Org/Wan-2.2", "revision": "5df3a4a3ed0628002308022198249dbbbd045d09", "path": "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp16.safetensors", "folder": "diffusion_models", "bytes": 28577914792, "sha256": "edb89340c8a6fbf1a70e76a839ae01eaf7d289f05ea1ebd6b1a3fc6f533826e9"},
+  {"key": "wan_text", "set": "fast", "repo": "Comfy-Org/Wan-2.2", "revision": "5df3a4a3ed0628002308022198249dbbbd045d09", "path": "split_files/text_encoders/umt5_xxl_fp16.safetensors", "folder": "text_encoders", "bytes": 11366399385, "sha256": "7b8850f1961e1cf8a77cca4c964a358d303f490833c6c087d0cff4b2f99db2af"},
+  {"key": "wan_vae", "set": "fast", "repo": "Comfy-Org/Wan-2.2", "revision": "5df3a4a3ed0628002308022198249dbbbd045d09", "path": "split_files/vae/wan_2.1_vae.safetensors", "folder": "vae", "bytes": 253815318, "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"},
+  {"key": "seed_model", "set": "finish", "repo": "Comfy-Org/SeedVR2", "revision": "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce", "path": "diffusion_models/seedvr2_7b_fp16.safetensors", "folder": "diffusion_models", "bytes": 16480583960, "sha256": "2742ca6fee63bc5cc1773f426dd4b07b78cad27f51c9ea5cd42b035e6b592252"},
+  {"key": "seed_vae", "set": "finish", "repo": "Comfy-Org/SeedVR2", "revision": "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce", "path": "vae/seedvr2_ema_vae_fp16.safetensors", "folder": "vae", "bytes": 501324814, "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1"},
+  {"key": "film", "set": "finish", "repo": "Comfy-Org/Frame-Interpolation", "revision": "aa7009be4d1471ea0bac91d6fe4d7e4b637cbbfc", "path": "frame_interpolation/film_net_fp16.safetensors", "folder": "frame_interpolation", "bytes": 68882302, "sha256": "f226e51375dc839d4b40e5c3d63da560dd1ea1c962364ec78f5adf2d05db05c0"}
+ ]
+}

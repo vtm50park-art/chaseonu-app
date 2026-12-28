@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+data/
+logs/
+config.json
+*.db
+*.db-wal
+*.db-shm
+*.log
+browser-profile/
+browser-shots/
