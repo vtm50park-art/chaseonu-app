@@ -29,12 +29,12 @@ TOOLS = [
          "action": {"type": "string", "enum": ["guide", "find", "read", "settings", "history"]},
          "query": {"type": "string"}, "file": {"type": "string"}, "start": {"type": "integer"}}, "required": ["action"]}},
     {"name": "self_fix",
-     "description": "이 앱을 고친다(✅ 뒤 백업·시험·다시 켜기까지). title=쉬운 한 줄. old 는 read 로 본 글 그대로, 새 파일은 file·content. settings={칸: 값}. action=undo 는 되돌리기",
+     "description": "이 앱을 고친다(✅ 뒤 백업·시험·다시 켜기까지). title=쉬운 한 줄. old 는 read 로 본 글 그대로, 새 파일은 file·content. settings={칸: 값}. action=undo 는 되돌리기, action=update 는 깃허브의 새 판 받아 깔기(title 없이)",
      "inputSchema": {"type": "object", "properties": {
          "title": {"type": "string"},
          "changes": {"type": "array", "items": {"type": "object", "properties": {
              "file": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}, "content": {"type": "string"}, "all": {"type": "boolean"}}}},
-         "settings": {"type": "object"}, "action": {"type": "string", "enum": ["fix", "undo"]}, "number": {"type": "integer"}}}},
+         "settings": {"type": "object"}, "action": {"type": "string", "enum": ["fix", "undo", "update"]}, "number": {"type": "integer"}}}},
     {"name": "self_tool",
      "description": "새 도구를 만들어 붙인다(✅). name 은 영어, code=파이썬 def run(args) → 글이나 dict",
      "inputSchema": {"type": "object", "properties": {

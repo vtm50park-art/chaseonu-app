@@ -6916,6 +6916,8 @@ def make_handler(app: App, admin: bool = False):
                     picked = {"text": "영상 모델 받기 카드를 띄웠습니다. 받을 용량을 보시고 카드의 「받기」를 눌러 주세요." if hid_ else msg_, "chips": [{"type": "hand", "hand_id": hid_}] if hid_ else []}
                 if not picked and not (b_only or resume or blobs or vids) and app.hub.enabled("model_hands") and app.hub.enabled("pc_hands"):
                     picked = model_ops.self_grow.said(app, cid, text)      # 화면에 적어 드린 말(「옛 두뇌로 돌려 줘」 등)은 두뇌를 거치지 않고 앱이 바로 알아듣는다
+                if not picked and not (b_only or resume or blobs or vids) and app.hub.enabled("self_hands") and app.hub.enabled("pc_hands"):
+                    picked = app.selfx.said(cid, text)      # 「새 판 깔아」 — 깃허브의 새 판을 받아 합친다(대화·설정·고치신 코드는 그대로)
                 picked = picked or go_
                 slot_ = None if picked or b_only or resume or not (app.hub.enabled("comfy_image") or app.hub.enabled("comfy_video")) else app.slots.before_brain(text)      # 결정 46: 말로 고르신 그림·영상 모델
                 picked = slot_ if slot_ and slot_.get("text") and not blobs and not vids else picked

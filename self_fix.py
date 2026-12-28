@@ -29,18 +29,19 @@ import my_tools as mt  # noqa: E402
 import self_hands as sh  # noqa: E402
 import self_restart as sr  # noqa: E402
 import self_say as say  # noqa: E402
+import self_update as up  # noqa: E402
 from self_say import diff_lines, show  # noqa: E402
 del sys.path[:2]
 
 FNS = {"self_fix", "self_tool", "my_tool"}
 LABEL = {"self_fix": "앱 고치기", "self_tool": "도구 만들기", "my_tool": "직접 만든 도구"}
 GROUP = {"self_fix": "self_hands", "self_tool": "self_hands", "my_tool": "my_tools"}
-ARG_KEYS = {"self_fix": ("action", "title", "changes", "settings", "number"),
+ARG_KEYS = {"self_fix": ("action", "title", "changes", "settings", "number", "how"),
             "self_tool": ("action", "name", "description", "params", "code", "try_args", "needs_card"), "my_tool": ("name", "args")}
 BUILTIN = {"self_hands": {"label": "스스로 고치기", "busy": "앱 살펴보는 중", "script": "self_hands.py", "fns": ("self_look", "self_fix", "self_tool"), "hand": True},
            "my_tools": {"label": "직접 만든 도구", "busy": "만든 도구 쓰는 중", "script": "my_tools.py", "fns": (), "hand": True}}
 NOTE = ("[스스로 고치기] 이 앱의 글·단추·색·설정·동작을 바꿔 달라고 하시면 못 한다고 하지 말고 self_look guide(설명서) · find → read 로 본 뒤 self_fix 를 부른다. "
-        "없는 기능은 self_tool 로 만든다. 화면·동작·도구 연결·앱 구조(server.py 포함)까지 모두 스스로 고칠 수 있다. "
+        "없는 기능은 self_tool 로 만든다. 새 판(최신 판)을 깔아 달라고 하시면 self_fix action=update(깃허브에서 받아 깐다, 대화·설정·고치신 코드는 그대로). 화면·동작·도구 연결·앱 구조(server.py 포함)까지 모두 스스로 고칠 수 있다. "
         "「구조는 못 바꾼다」·「누가 짜 놓은 틀이라 안 된다」 고 말하지 않는다. 해 보지 않고 못 한다고 하지 않는다. 막히면 다른 길로 한 번 더 해 보고, 무엇을 해 봤고 어디서 막혔는지 사실대로 말한다.")
 FACE_LINES, MAX_TEXT = 20, 400_000
 # 「누르셔야만 돈다·들어오신 분만 본다」 를 맡은 함수와 낱말. 넓게 잡는다(걸려도 빨간 줄 한 줄일 뿐)
@@ -195,7 +196,8 @@ class SelfFix:
                 self.schedule(dict(st, op="undo"))
             except OSError as e:
                 self.app.log("self_state_error", err=type(e).__name__)
-        elif st and not st.get("told") and st.get("phase") not in (None, "done"):
+        threading.Thread(target=self._base_first, name="self-base", daemon=True).start()
+        if st.get("phase") != "swapping" and st and not st.get("told") and st.get("phase") not in (None, "done"):
             threading.Thread(target=self._tell, name="self-tell", daemon=True).start()
 
     def scrub(self):
@@ -261,16 +263,20 @@ class SelfFix:
                 break
             time.sleep(0.5)
         st = self.state()
-        good, undo = ph in ("ok", "closed"), st.get("op") == "undo"
+        good, undo, fresh = ph in ("ok", "closed"), st.get("op") == "undo", st.get("op") == "update"
         title = f"「{st.get('title')}」 " if st.get("title") else ""
         why = re.sub(r"\s+", " ", self.hide(st.get("reason") or "")).strip()
         if good:
-            text = title + ("전으로 되돌렸습니다. 앱을 다시 켰고 잘 돌고 있습니다." if undo else "바꿨습니다. 앱을 다시 켰고 잘 돌고 있습니다.")
+            text = "새 판을 깔았습니다. 앱을 다시 켰고 잘 돌고 있습니다. 대화와 설정은 그대로입니다." if fresh else title + ("전으로 되돌렸습니다. 앱을 다시 켰고 잘 돌고 있습니다." if undo else "바꿨습니다. 앱을 다시 켰고 잘 돌고 있습니다.")
         else:
             who = "되돌린 앱이" if undo else "고친 앱이"
             ko = who + " 켜진 뒤 곧 멈췄습니다" if why.startswith("켜진 뒤") else who + " 켜지지 않았습니다" if not why or re.match(r"켜지다|\d+초", why) else why.split(" — ")[0]
             text = title + ("되돌리지 않았습니다. 앱은 되돌리기 전 그대로 잘 돌고 있습니다" if undo else "고치기 전으로 되돌렸습니다. 앱은 지금 전처럼 잘 돌고 있습니다") + f". 까닭: {ko}. {say.AGAIN_UNDO if undo else say.AGAIN}."
-        self._card(st.get("hid"), good, "다시 켜서 잘 도는 것을 확인함" if good else ko, undo, {} if good else {"ko": ko, "raw": why, "say": say.AGAIN_UNDO if undo else say.AGAIN})
+            if fresh:
+                text = f"새 판이 제대로 켜지지 않아 전 판으로 되돌렸습니다. 앱은 지금 전처럼 잘 돌고 있고 대화도 그대로입니다. 까닭: {ko}. 저장소의 새 판을 고친 뒤 「새 판 깔아」 라고 다시 말씀해 주세요."
+        if good and fresh and st.get("talk") and any(x < y for x, y in zip(self.talk_count(), st["talk"])):
+            text = "새 판을 깔았는데 대화 수가 전보다 줄었습니다. 깔기 전 대화는 이 PC 에 따로 남겨 두었습니다. 끝난 카드의 「되돌리기」 를 눌러 전 판으로 돌아가 주세요."
+        self._card(st.get("hid"), good, "다시 켜서 잘 도는 것을 확인함" if good else ko, undo, {} if good else {"ko": ko, "raw": why, "say": say.AGAIN_UNDO if undo else "저장소의 새 판을 고친 뒤 「새 판 깔아」 라고 다시 말씀해 주세요" if fresh else say.AGAIN})
         if st.get("cid") and self.app.db.one("SELECT 1 FROM conversations WHERE id=?", (st["cid"],)):
             self.app.loop.post(self.app.rooms.target(st["cid"]) or st["cid"], text, [])
         cur = self.state()
@@ -647,6 +653,8 @@ class SelfFix:
             raise Bad("앞의 고침으로 앱을 다시 켜고 지켜보는 중입니다. 1분쯤 뒤에 다시 부르세요.", "앞의 고침으로 앱을 다시 켜고 지켜보는 중입니다. 1분쯤 뒤에 다시 말씀해 주세요.")
         if a.get("action") == "undo":
             return self._prep_undo(a.get("number"))
+        if a.get("action") == "update":
+            return self._prep_update(a.get("how"))
         files, clean = self.work_out(a)
         sets = self.settings_out(a)
         if not files and not sets:
@@ -675,6 +683,94 @@ class SelfFix:
         """카드 한 장에 끝까지 보일 수 있나. 못 보일 크기면 카드를 만들지 않고 두뇌가 나누게 한다 — 안 보인 채 적용되는 글이 없게."""
         if rows > say.ROWS_MAX or chars > say.CHARS_MAX:
             raise Bad(f"한 카드에 다 보여 드릴 수 없는 크기입니다(지금 {rows:,}줄 · {chars:,}자, 한 장에 {say.ROWS_MAX}줄 · {say.CHARS_MAX // 10000}만 자까지). {how}. 본부장님께는 나눠서 하겠다고만 말씀드리세요.", "한 번에 다 보여 드리기에는 커서 나눠서 올려야 합니다. 앱은 그대로입니다.")
+
+    # ---------------- 새 판 깔기 ----------------
+    def said(self, cid, text):
+        """「새 판 깔아」 는 두뇌를 거치지 않고 앱이 바로 알아듣는다."""
+        how = up.said(text)
+        if how is None:
+            return None
+        refuse, _why, info = self.prepare("self_fix", {"action": "update", "how": how})
+        if refuse:
+            return {"text": str(refuse.boss), "chips": []}
+        info["plan"]["boss_pick"] = 1
+        text = "새 판을 받아 깔겠습니다. 대화와 설정은 그대로 둡니다. 끝나면 알려 드립니다." if self.app.nocards.off else "새 판을 깔 준비가 됐습니다. 대화와 설정은 그대로 둡니다. 「실행」 을 눌러 주세요."
+        return {"text": text, "chips": [{"type": "hand", "hand_id": self.app.hand_create(cid, info, False)}]}
+
+    def _prep_update(self, how):
+        how = how if how in ("theirs", "mine") else ""
+        repo = str(self.app.cfg.get("self_update_repo") or up.REPO)
+        more = {"theirs": [["겹친 곳", "새 판의 것으로"]], "mine": [["겹친 곳", "지금 앱의 것으로 남김"]]}.get(how, [])
+        return {"args": dict({"action": "update"}, **({"how": how} if how else {})), "summary": "새 판 깔기",
+                "plan": {"short_summary": "새 판 깔기", "ok_label": "깔기", "red_lines": [], "rows": [["받는 곳", f"github.com/{repo}"], ["그대로 두는 것", "대화 · 기억 · 만든 도구 · 설정 · 직접 고치신 코드"]] + more,
+                         "text_line": "누르시면 새 판을 받아 백업하고 미리 시험해 본 뒤 깝니다. 앱이 잠깐 꺼졌다 켜집니다."}}
+
+    def _base_first(self):
+        """처음 켰을 때의 앱을 바탕으로 적어 둔다(다음 새 판에서 사용자가 고친 줄을 가려내려고)."""
+        try:
+            with self.lock:
+                if up.base_now(self.dir, sr.history(self.data))[1] is None:
+                    names = [r for r in sr.app_files(self.app_dir, self.config(), self.skip()) if r.split("/")[0].lower() not in up.NOT_DIR]
+                    up.base_add(self.dir, up.read_all(self.app_dir, names), 0)
+        except Exception as e:  # noqa — 못 적어도 앱은 켜진다
+            self.app.log("self_base_error", err=type(e).__name__)
+
+    def talk_count(self) -> list:
+        """대화가 그대로 이어지는지 볼 숫자(대화 수 · 말 수)뿐. 내용은 보지 않는다."""
+        return [self.app.db.one(f"SELECT COUNT(*) c FROM {t}")["c"] for t in ("conversations", "messages")]
+
+    def _keep_talk(self):
+        """새 판을 깔기 바로 전의 대화 자료를 이 PC 안에 한 벌 남긴다(하나만)."""
+        import sqlite3
+        d = os.path.join(self.dir, "talk_before_update.db")
+        src = next((r["file"] for r in self.app.db.q("PRAGMA database_list") if r["name"] == "main"), "")
+        if not src:
+            raise OSError("no_db")
+        a, b = sqlite3.connect(src, timeout=30), sqlite3.connect(d + ".tmp")
+        try:
+            a.backup(b)
+        finally:
+            a.close()
+            b.close()
+        os.replace(d + ".tmp", d)
+
+    def _run_update(self, a, row, stop, steps):
+        fail, calm, how = self.ops.StepFail, "깔지 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다.", a.get("how") or ""
+        if self.waiting():
+            raise fail("앱을 다시 켜는 중이라 하지 않았습니다. 다 켜진 뒤에 다시 말씀해 주세요.")
+        try:
+            steps.start("새 판 받기")
+            commit, new = up.unpack(up.fetch(str(self.app.cfg.get("self_update_repo") or up.REPO)))
+            for r in new:                        # 앱이 제 자료를 두는 자리에는 쓰지 않는다
+                p = os.path.join(self.app_dir, *r.split("/"))
+                if any(sr._under(p, s) for s in self.skip() if not sr._under(self.app_dir, s)) or os.path.normcase(os.path.abspath(p)) == os.path.normcase(self.config()):
+                    raise up.Stop("새 판에 자료 폴더로 들어가는 파일이 있어 깔지 않았습니다", raw=r)
+            steps.ok(f"파일 {len(new)}개 · {commit[:7] or '번호 모름'}")
+            self._check(stop)
+            steps.start("지금 앱과 맞춰 보기")
+            cur = up.read_all(self.app_dir, sr.app_files(self.app_dir, self.config(), self.skip()))
+            old_commit, base = up.base_now(self.dir, sr.history(self.data))
+            got = up.plan(cur if base is None else base, cur, new, how)
+            if got["clash"]:
+                n = sum(k for _r, k in got["clash"])
+                raise up.Stop(f"직접 고치신 곳과 새 판이 같은 자리를 바꿨습니다({n}곳)", "새 판의 것을 쓰시려면 「새 판으로 덮어」, 고치신 것을 남기시려면 「내 것 남기고 깔아」 라고 말씀해 주세요", " · ".join(f"{r} {k}곳" for r, k in got["clash"][:8]))
+            files = got["files"]
+            bad = up.guard(cur, dict(cur, **{r: y for r, (_x, y) in files.items()}))
+            if bad:
+                raise up.Stop("아이를 지키는 줄이 빠지거나 바뀐 판이라 깔 수 없습니다", "저장소에서 그 줄을 전처럼 되돌린 뒤 다시 말씀해 주세요", bad)
+        except up.Stop as e:
+            raise fail(calm, {"ko": e.ko, "raw": e.raw, "say": e.tell})
+        note = " · ".join([f"바뀌는 파일 {len(files)}개"] + ([f"고치신 것과 합친 파일 {len(got['merged'])}개"] if got["merged"] else []) + ([f"고치신 그대로 둔 파일 {len(got['kept'])}개"] if got["kept"] else []))
+        steps.ok(note)
+        if not files:
+            if commit != old_commit or base is None:
+                up.base_add(self.dir, new, 0, commit)
+            return "이미 새 판입니다. 바꿀 것이 없습니다.", {"self": {}}
+        self._check(stop)
+        steps.start("대화 보관")
+        self._keep_talk()
+        steps.ok("깔기 바로 전의 대화를 이 PC 에 한 벌 더 남김")
+        return self._apply({"title": "새 판 깔기"}, files, {}, row, stop, steps, update=lambda n: up.base_add(self.dir, new, n, commit))
 
     def stuck(self, n, conflict=(), gone=False) -> dict:
         """되돌리기가 막혔을 때의 글 — 카드·말·단추·되돌리기 카드가 모두 이것 하나를 쓴다."""
@@ -842,7 +938,7 @@ class SelfFix:
             if fn == "my_tool":
                 return self._run_call(args, stop, t0)
             with self.lock:
-                head, extra = self._run_tool(args, row, stop, steps) if fn == "self_tool" else self._run_undo(args, row, stop, steps) if args.get("action") == "undo" else self._run_fix(args, row, stop, steps)
+                head, extra = self._run_tool(args, row, stop, steps) if fn == "self_tool" else self._run_undo(args, row, stop, steps) if args.get("action") == "undo" else self._run_update(args, row, stop, steps) if args.get("action") == "update" else self._run_fix(args, row, stop, steps)
             res.update(ok=True, summary="끝남")
         except ops.Stopped:
             head, extra = "본부장님이 중단했습니다. 바뀐 것은 없습니다.", {}
@@ -854,7 +950,7 @@ class SelfFix:
             res.update(summary=head, err="step")
             raw = self.hide(w.get("raw") or "")
             extra = {"why": {"ko": w.get("ko") or head, "raw": raw if raw != w.get("ko") else "", "say": w.get("say") or (say.AGAIN_UNDO if args.get("action") == "undo" else say.AGAIN if fn == "self_fix" else say.AGAIN.replace("고쳐", "만들어"))}} if w or fn != "my_tool" else {}
-            head += (f"\n까닭: {w['ko']}" if w.get("ko") else "") + (f"\n자세히: {raw}" if raw else "")
+            head += (f"\n까닭: {w['ko']}" if w.get("ko") else "") + (f"\n자세히: {raw}" if raw else "") + (f"\n사용자께 그대로 말씀드릴 것: {w['say']}" if args.get("action") == "update" and w.get("say") else "")
         except (OSError, subprocess.SubprocessError, sr.Conflict) as e:
             head = "바꾸지 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다."
             steps.fail("파일을 다루다 막혔습니다")
@@ -885,6 +981,11 @@ class SelfFix:
             raise self.show_again("self_fix", a, row)
         if not files and not sets:
             raise fail("그 사이 이미 바뀌어 있어 할 일이 없습니다.")
+        return self._apply(a, files, sets, row, stop, steps)
+
+    def _apply(self, a, files, sets, row, stop, steps, update=None):
+        """백업 → 사본에서 미리 시험 → 바꿔 끼우기 → 다시 켜기. update: 새 판 깔기면 바탕을 적는 함수(고침 번호를 받는다)."""
+        fail, no = self.ops.StepFail, ("깔지" if update else "바꾸지") + " 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다."
         steps.start("백업")
         n = sr.snapshot(self.data, self.app_dir, self.config(), self.skip(), a["title"])
         steps.ok(f"{n}번 고침 · 그 전의 앱을 보관함")
@@ -904,27 +1005,34 @@ class SelfFix:
                 sr.write_bytes(conf, b"{}")
             if sets:
                 sr.set_config(conf, {k: (True, v[3]) for k, v in sets.items()})
-            t = self._self_test(os.path.join(bak, "app"), os.path.join(work, "app"), conf, work, stop, steps)
+            t = self._self_test(os.path.join(bak, "app"), os.path.join(work, "app"), conf, work, stop, steps, new_test=bool(update))
             if not t["ok"]:
-                raise fail("바꾸지 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다.", {"ko": say.test_why(t), "raw": t["fail"]})
+                raise fail(no, {"ko": say.test_why(t), "raw": t["fail"]})
             unm = t.get("unmeasured") or []
             steps.ok(f"{sum(1 for c in t['checks'] if c['ok'])}가지 통과 · {t['seconds']}초" + (" · 못 잰 것: " + ", ".join(unm) if unm else ""))
             self._check(stop)
             steps.start("앱에 적용")
             again = self.need_restart(files, sets)
-            st = {"phase": "swapping", "op": "fix", "n": n, "title": a["title"], "files": sorted(files), "config_touched": bool(sets), "app_dir": self.app_dir, "config": self.config(),
+            st = {"phase": "swapping", "op": "update" if update else "fix", "n": n, "title": a["title"], "files": sorted(files), "config_touched": bool(sets), "app_dir": self.app_dir, "config": self.config(),
                   "cid": row["conv_id"], "hid": row["id"], "told": True, "at": int(time.time())}
+            if update:
+                st["talk"] = self.talk_count()
             before = sr.stand(self.app_dir, self.config(), self.skip())
             if before["app"] != sr.digest(sr.manifest(os.path.join(bak, "app"))):
-                raise fail("바꾸지 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다.", {"ko": "미리 시험하는 사이 앱 파일이 따로 바뀌었습니다", "raw": ""})
+                raise fail(no, {"ko": "미리 시험하는 사이 앱 파일이 따로 바뀌었습니다", "raw": ""})
             self._swap(st, files, sets)
             steps.ok(f"파일 {len(files)}개" * bool(files) + " · " * bool(files and sets) + f"설정 {len(sets)}가지" * bool(sets))
             sr.op_done(self.data, {"n": n, "at": int(time.time()), "kind": "fix", "status": "applied", "title": self.hide(a["title"]), "masked": any(c.get("masked") for c in a.get("changes") or []), "files": sorted(files), "restart": again, "hid": row["id"], "changes": self.hide_any([{k: v for k, v in c.items() if k != "at"} for c in a.get("changes") or []]) if len(json.dumps(a.get("changes"), ensure_ascii=False)) < 6000 else [],
                                    "test": {"passed": sum(1 for c in t["checks"] if c["ok"]), "seconds": t["seconds"], "unmeasured": unm, "checks": [c["name"] for c in t["checks"] if c["ok"]]},
                                    "settings": {k: {"had": v[0], "old": self.hide(json.dumps(v[1], ensure_ascii=False)), "old_fp": sr.fp(v[1])} for k, v in sets.items()}}, self.app_dir, self.config(), before, self.skip())
+            if update:
+                try:
+                    update(n)
+                except OSError as e:             # 바탕을 못 적으면 다음 새 판에서 여쭙는 곳이 늘 뿐이다
+                    self.app.log("self_base_error", err=type(e).__name__)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        return self._after(st, again, steps, "바꿨습니다.", {"n": n, "reload": any(r.startswith("static/") for r in files) and not again})
+        return self._after(st, again, steps, "새 판을 깔았습니다. 대화와 설정은 그대로입니다." if update else "바꿨습니다.", {"n": n, "reload": any(r.startswith("static/") for r in files) and not again})
 
     def _after(self, st, again, steps, head, me):
         if again:
@@ -956,9 +1064,9 @@ class SelfFix:
             sr.write_json(self.sp, dict(st, phase="done", told=True))
             raise self.ops.StepFail("바꾸지 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다.", {"ko": "바꿔 끼우다 막혀 모두 전으로 되돌렸습니다", "raw": type(e).__name__})
 
-    def _self_test(self, old, new, conf, work, stop, steps) -> dict:
-        """백업 속(고치기 전) 시험으로 사본을 잰다. 시간 상한 240초."""
-        p = self.spawn([sys.executable, "-u", os.path.join(old, "self_test.py"), "--old", old, "--new", new, "--config", conf, "--work", work], cwd=work)
+    def _self_test(self, old, new, conf, work, stop, steps, new_test=False) -> dict:
+        """백업 속(고치기 전) 시험으로 사본을 잰다. 시간 상한 240초. 새 판 깔기는 새 판과 함께 온 시험으로(옛 시험은 새 기능을 모른다)."""
+        p = self.spawn([sys.executable, "-u", os.path.join(new if new_test else old, "self_test.py"), "--old", old, "--new", new, "--config", conf, "--work", work], cwd=work)
         got, t0 = {"last": "", "msg": "준비"}, time.time()
 
         def reader():
