@@ -47,10 +47,10 @@ def pays(fn, a, f, host) -> bool:
         return bool(a.get("submit"))
     if fn == "browser_mouse" and str(a.get("action")) in ("move", "wheel"):
         return False
-    if fn == "browser_keys":
-        return bool(re.search(r"enter|return|space", json.dumps(a, ensure_ascii=False), re.I))
+    if fn == "browser_keys":                     # 초점이 어느 단추에 있는지 모른다(글은 browser_type 으로 넣는다)
+        return True
     if fn in ("browser_click", "browser_mouse"):
-        return bool(PAY_WORD.search(names)) or not names and f.get("kind") != "link"
+        return bool(PAY_WORD.search(names)) or not re.search(r"[^\W\d_]", names) and f.get("kind") != "link"
     return False
 
 
