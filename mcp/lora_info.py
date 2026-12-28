@@ -22,7 +22,7 @@ _NAMES = (
     ("Flux 2", r"flux[\W_]*\.?2(?![\d]|[\W_]*(?:d(?:ev)?(?![a-z])|klein))"),
     ("Flux 1", r"flux(?![\W_]*\.?2(?!\d))(?![\W_]*klein)"),
     ("Qwen-Image", r"qwen"),
-    ("SDXL 계열", r"(?<!t5x)xl(?![a-z])|(?:realvis|sd)[\W_]*xlv(?=\d)|stable[\W_]*diffusion[\W_]*xl|(?<![a-z])(?:pony|illustrious|noob[\W_]*ai)"),
+    ("SDXL 계열", r"(?<!t5x)xl(?![a-z])|stable[\W_]*diffusion[\W_]*xl|(?<![a-z])(?:pony|illustrious|noob[\W_]*ai)"),
     ("SD 3", r"(?<![a-z])sd[\W_]*3|stable[\W_]*diffusion[\W_]*(?:v)?3"),
     ("SD 1.5", r"(?<![a-z])sd[\W_]*(?:v)?1(?:[\W_]*[45])?(?!\d)|stable[\W_]*diffusion[\W_]*v?1|v1-5-pruned"),
     ("SD 2", r"(?<![a-z])sd[\W_]*(?:v)?2(?:[\W_]*[01])?(?!\d)|stable[\W_]*diffusion[\W_]*v?2"),
