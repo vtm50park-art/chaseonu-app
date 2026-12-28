@@ -170,7 +170,7 @@ def flux2_dev(e, have) -> dict:
     return put(wf)
 
 
-def flow(e, have, mark) -> dict:
+def flow(e, have, mark, *, portrait=False) -> dict:
     """목록의 한 줄(e) → ComfyUI 흐름. have(폴더) → 이름들. 못 짜면 Need(까닭)."""
     name, fam, folder = e["name"], e["family"], e["folder"]
     if fam in ("Flux 2 Dev", "Flux 2"):
@@ -181,7 +181,17 @@ def flow(e, have, mark) -> dict:
     steps4 = 4 if re.search(r"(?i)schnell|(?<!\d)4[\W_]*steps?", n) else 8
     te, vae = lambda: have("text_encoders") + have("clip"), lambda: have("vae")
     if fam in ("SDXL 계열", "SD 1.5", "SD 2") and ckpt:
-        wf = image_flow.ckpt_flow(name, fam, mark)
+        if portrait and fam == "SDXL 계열":
+            path = os.path.join(os.path.dirname(__file__), "comfy_workflow.sdxl.json")
+            try:
+                with open(path, encoding="utf-8") as f:
+                    wf = json.load(f)
+                wf["1"]["inputs"]["ckpt_name"] = name
+                wf["2"]["inputs"]["text"] = mark
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise Need("SDXL 인물 워크플로를 읽지 못했습니다") from exc
+        else:
+            wf = image_flow.ckpt_flow(name, fam, mark)
         if quick:      # 적은 단계로 줄여 만든 모델 — 보통 값으로 그리면 타 버린다
             wf["5"]["inputs"].update(steps=steps4, cfg=1.5 if steps4 == 8 else 1, sampler_name="euler", scheduler="sgm_uniform")
         return wf
@@ -368,6 +378,7 @@ _TOON_MODEL = re.compile(r"(?i)anime|illustri|noob|animagine|pony|toon|manga|car
 _LETTER = re.compile(r"(?i)\b(?:text|lettering|typography|sign(?:board)?\s+(?:that\s+)?(?:says|reading)|poster|logo|infographic|title\s+card)\b|글자|글씨|문구|간판|포스터|안내문|로고|제목")
 _HURRY = re.compile(r"(?:빨리|빠르게|얼른|대충|급하게)\s*(?:좀\s*)?(?:(?:딱\s*)?(?:한|두)\s*장|하나|그려|뽑|띄워|보여|만들)|초안|시안(?!\s*(?:색|블루|톤))")
 # 그림을 넣어 고치는 용도로 나온 것 — 고르시면 그대로 끼우고, 「알아서」 만 먼저 고르지 않는다
+_YOUTH_NAME = re.compile(r"(?i)(?<![a-z])(?:child(?:ren)?|kids?|underage|minors?)(?![a-z])|미성년|아동")
 _NOT_AUTO = re.compile(r"(?i)refiner|inpaint|(?<![a-z])fill(?![a-z])|kontext|(?<![a-z])edit(?![a-z])|canny|depth|redux|control|layered|upscal")
 ORDER = {
     "person": ("Flux 2 Dev", "Flux 1", "Qwen-Image", "SDXL 계열", "Z-Image", "Flux 2 Klein", "Chroma", "SD 3", "Lumina 2", "SD 1.5", "SD 2"),
@@ -390,6 +401,8 @@ def choose(items, say, prompt, person, now="") -> dict | None:
     job, best = job_of(say, prompt, person), None
     for e in items:
         if e.get("broken") or not (e["ready"] or stem(now).lower() == e["label"].lower()) or _NOT_AUTO.search(e["label"]) or e["family"] not in ORDER[job]:
+            continue
+        if job == "person" and _YOUTH_NAME.search(e["name"]):
             continue
         toon = bool(_TOON_MODEL.search(e["label"]))
         fast = bool(_FAST.search(e["label"])) or e["family"] == "Z-Image"
