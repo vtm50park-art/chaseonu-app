@@ -44,12 +44,35 @@ class Stop(Exception):
         self.ko, self.tell, self.raw = ko, tell, raw
 
 
+# 토씨가 달라도 알아듣는다: 「새 판」 이 있거나, 깃허브·저장소와 이 앱을 함께 말씀하신 짧은 말. 물으시는 말·다른 프로그램 이야기는 아니다
+_MINE = re.compile(r"새\s*판|(?=.*(?:깃\s*(?:허브|헙)?|저장소))(?=.*(?:너|네|니|앱|차선우|올린|올려))")
+_VERB = re.compile(r"깔(?:아|고|자|어|면|기)|설치\s*(?:해|하|좀)|업(?:데이트|뎃)\s*(?:해|하|좀)|적용\s*(?:해|하)")
+_NOT = re.compile(r"지\s*마|지\s*말|말고|말아|기능|어떻|방법|왜|언제|뭐|무엇|\?|돼|되나|되면|되니|될까|할까|깔렸|깔았|깔린|했|안\s*깔|파이썬|모델|플러그인|노드|컴피|올라마|크롬|윈도|드라이버|프로그램|게임")
+_OTHER = re.compile(r"(?i)(?!chaseonu|app|github|git)\b[a-z][a-z0-9._-]{2,}")
+
+
 def said(text) -> str | None:
     """새 판을 깔라는 말씀이면 how("" · theirs · mine), 아니면 None."""
     t = str(text or "")
-    if len(t) > 60:
+    if len(t) > 80:
         return None
-    return "" if SAY_RX.fullmatch(t) else "theirs" if THEIRS_RX.fullmatch(t) else "mine" if MINE_RX.fullmatch(t) else None
+    if THEIRS_RX.fullmatch(t):
+        return "theirs"
+    if MINE_RX.fullmatch(t):
+        return "mine"
+    if SAY_RX.fullmatch(t) or _MINE.search(t) and _VERB.search(t) and not _NOT.search(t) and not _OTHER.search(t):
+        return ""
+    return None
+
+
+ASK_RX = re.compile(r"새\s*판[^\n]{0,20}(?:깔렸|깔았|깔린|설치\s*(?:됐|되었|했)|들어갔|적용\s*(?:됐|되었))|지금\s*(?:몇|무슨|어느)\s*판|최신\s*판\s*(?:이야|이냐|맞|인가)")
+TOLD_RX = re.compile(r"(?s)(?:새\s*판|최신\s*판|chaseonu-app|action\s*=\s*update).{0,160}?(?:깔았|깔고\s*있|깔려\s*있|설치했|설치\s*(?:됐|되었|완료|중)|설치가\s*(?:끝|완료|되)|업데이트했|업데이트\s*(?:됐|되었|완료)|적용했|적용\s*(?:됐|되었|완료))")
+
+
+def asked(text) -> bool:
+    """새 판이 깔렸는지 물으시는 짧은 말씀인가."""
+    t = str(text or "")
+    return len(t) <= 60 and bool(ASK_RX.search(t))
 
 
 # ---------------------------------------------------------------- 받기

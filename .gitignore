@@ -9,3 +9,4 @@ config.json
 *.log
 browser-profile/
 browser-shots/
+static/selftest_key.txt

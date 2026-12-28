@@ -7675,6 +7675,12 @@ def make_handler(app: App, admin: bool = False):
                     if true_ != raw_:
                         app.log("say_record")
                         self.say_round(state, [], true_)
+                    if app.hub.enabled("self_hands") and app.hub.enabled("pc_hands"):
+                        real_ = app.selfx.only_said(cid, user_id, text, raw_)      # 두뇌가 말로만 새 판을 깐 때
+                        if real_:
+                            app.log("self_only_said")
+                            self.say_round(state, [], "".join(state["content"]).rstrip() + "\n\n" + real_["text"])
+                            self.put_chips(real_["chips"], chips, state)
                 if state.get("loop") and state["status"] == "done" and not state["err"]:
                     q_ = model_find.words_of(text) if app.models.asks(text) else ""      # 모델 이야기였으면 두뇌 없이 바로 찾는 길도
                     self.put_chips([dict({"type": "say_again", "text": "말이 되풀이돼서 멈췄습니다 — 다시 해 볼까요?", "say": text[:2000] or "다시 해 줘"}, **({"find": q_, "kind": model_find.kind_of("auto", text)} if q_ else {}),

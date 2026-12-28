@@ -162,7 +162,7 @@ class SelfFix:
         self.lock = threading.Lock()
         self._cache: dict = {}
         self.stop_server = None                  # main() 이 넣는다: 서버를 멈추는 함수들
-        self.wait_max = 600.0
+        self.wait_say, self.wait_max = 8.0, 120.0      # 다시 켜기: 이만큼 조용하면 한마디 · 이만큼 지나면 그냥 켠다
 
     # ---------------- 앱이 켜질 때 ----------------
     def config(self) -> str:
@@ -687,6 +687,8 @@ class SelfFix:
     # ---------------- 새 판 깔기 ----------------
     def said(self, cid, text):
         """「새 판 깔아」 는 두뇌를 거치지 않고 앱이 바로 알아듣는다."""
+        if up.asked(text):
+            return {"text": self.which(), "chips": []}
         how = up.said(text)
         if how is None:
             return None
@@ -696,6 +698,31 @@ class SelfFix:
         info["plan"]["boss_pick"] = 1
         text = "새 판을 받아 깔겠습니다. 대화와 설정은 그대로 둡니다. 끝나면 알려 드립니다." if self.app.nocards.off else "새 판을 깔 준비가 됐습니다. 대화와 설정은 그대로 둡니다. 「실행」 을 눌러 주세요."
         return {"text": text, "chips": [{"type": "hand", "hand_id": self.app.hand_create(cid, info, False)}]}
+
+    def which(self) -> str:
+        """「새 판 깔렸어?」 — 말이 아니라 파일로 답한다: 저장소의 판과 지금 앱을 견준다."""
+        if self.waiting():
+            return "새 판을 끼우고 앱을 다시 켜는 중입니다. 다 되면 이 대화에 알려 드립니다."
+        try:
+            commit, new = up.unpack(up.fetch(str(self.app.cfg.get("self_update_repo") or up.REPO)))
+            cur = up.read_all(self.app_dir, sr.app_files(self.app_dir, self.config(), self.skip()))
+            got = up.plan(up.base_now(self.dir, sr.history(self.data))[1] or {}, cur, new, "")
+        except (up.Stop, OSError) as e:
+            return f"저장소와 견주지 못했습니다. 까닭: {getattr(e, 'ko', '파일을 읽지 못함')}. 앱은 지금 그대로 잘 돌고 있습니다."
+        n = len(got["files"]) + len(got["clash"])
+        name = f"(번호 {commit[:7]})" if commit else ""
+        return f"네, 저장소의 가장 새 판{name}이 깔려 있습니다." if not n else f"아직 안 깔렸습니다. 저장소의 새 판{name}과 다른 파일이 {n}개 있습니다. 「새 판 깔아」 라고 말씀해 주시면 깔겠습니다."
+
+    def only_said(self, cid, uid, asked, told):
+        """두뇌가 새 판을 깔았다고 말했는데 앱이 깐 기록이 없으면 — 까신다는 말씀이었으면 앱이 바로 깔고, 아니면 사실만 적는다."""
+        if not up.TOLD_RX.search(str(told or "")) or self.waiting():
+            return None
+        if self.app.db.one("SELECT 1 FROM hand_actions WHERE conv_id=? AND fn='self_fix' AND args LIKE '%\"update\"%' AND (status IN ('pending','running') OR created_at>=(SELECT created_at FROM messages WHERE id=?))", (cid, uid)):
+            return None
+        if re.search(r"깔|설치|업데이트|업뎃|적용", str(asked or "")) and not up._NOT.search(str(asked)):
+            got = self.said(cid, "새 판 깔아")
+            return dict(got, text="앱 기록: 앞의 답과 달리 새 판은 아직 깔리지 않았습니다. " + got["text"]) if got else None
+        return {"text": "앱 기록: 이번에 새 판을 깐 일은 없습니다. 까시려면 「새 판 깔아」 라고 말씀해 주세요.", "chips": []}
 
     def _prep_update(self, how):
         how = how if how in ("theirs", "mine") else ""
@@ -1159,18 +1186,19 @@ class SelfFix:
 
     def idle(self) -> bool:
         a = self.app
-        if a.active or a.hands_running or a.video.busy():
+        film = {r["id"] for r in a.db.q("SELECT id FROM hand_actions WHERE fn='comfy_video' AND status='running'")} if a.hands_running else set()
+        if a.active or set(a.hands_running) - film:      # 영상은 엔진이 따로 뽑고, 앱이 켜지면 이어 지켜본다(video_maker.resume)
             return False
         return not any(t.is_alive() for t in list(a.loop.threads.values()))
 
     def _go(self, st):
         t0, calm, told = time.time(), 0.0, False
-        while calm < 1.5:
+        while calm < 1.5 and time.time() - t0 < self.wait_max:      # 끝없이 기다리지 않는다: 하던 일이 안 끝나도 wait_max 뒤에는 켠다
             time.sleep(0.3)
             calm = calm + 0.3 if self.idle() else 0.0
-            if not told and time.time() - t0 > self.wait_max:
+            if not told and time.time() - t0 > self.wait_say:
                 told = True
-                self.app.loop.post(st["cid"], "하던 일이 끝나면 앱을 다시 켭니다.", [])
+                self.app.loop.post(st["cid"], f"바꿀 준비는 끝났습니다. 지금 하던 일이 끝나는 대로 앱을 다시 켭니다. 안 끝나도 {max(1, round(self.wait_max / 60))}분 안에는 켭니다.", [])
         cur = self.state()
         if cur.get("phase") != "waiting" or cur.get("n") != st["n"]:
             return
