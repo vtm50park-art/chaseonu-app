@@ -384,6 +384,7 @@ class ChromeLink:
         self.on = threading.Event()
         self.ua = self.chrome = ""
         self.hands: list = []
+        self.name = ""              # 이어진 크롬에 보이는 이름
         self.why = ""               # 붙지 못한 까닭(other = 다른 크롬에 넣은 확장)
         self.opened = 0.0
         self.cut = False            # 본부장님이 크롬 위쪽 줄의 「취소」 를 누르심 — 다시 시키실 때까지 손을 떼고 있는다
@@ -391,7 +392,6 @@ class ChromeLink:
         self.key = secrets.token_urlsafe(24)      # 크롬 손에게만 환경으로 넘기는 열쇠(실행 줄·기록·화면에 나오지 않는다)
         self.once: dict = {}        # 한 번 쓰고 버리는 들어오는 자리 → 끝나는 때
         self.lost_at = time.time()  # 앱을 막 켠 때도 확장이 스스로 다시 잇기를 먼저 기다린다
-        self.asked: set = set()     # 깨우기 탭을 띄워 준 확장(거듭 띄우지 않게 한 번씩만)
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if os.name == "nt":
             self.srv.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", -5), 1)      # 다른 프로그램이 같은 자리에 끼어들지 못하게
@@ -416,10 +416,10 @@ class ChromeLink:
         try:
             d = json.loads((self.home / "link.json").read_text(encoding="utf-8"))
             if re.fullmatch(r"[0-9a-f]{64}", str(d.get("key"))):
-                return {"key": d["key"], "who": str(d.get("who") or ""), "codes": [str(x) for x in d.get("codes") or []][-20:]}
+                return {"key": d["key"], "who": str(d.get("who") or "")}
         except (OSError, ValueError, AttributeError):
             pass
-        return {"key": secrets.token_hex(32), "who": "", "codes": []}      # codes = 차선우 프로필에 띄운 깨우기 탭의 번호들. 처음 짝지을 때 이 번호를 본 확장만 받는다(짝지으면 비움)
+        return {"key": secrets.token_hex(32), "who": ""}
 
     def _keep(self):
         self.home.mkdir(parents=True, exist_ok=True)
@@ -445,7 +445,6 @@ class ChromeLink:
         """다시 잇기: 지금 짝을 잊고 다음에 붙는 우리 확장을 새 짝으로."""
         with self.lock:
             self.state["who"], self.why, self.opened = "", "", 0.0
-            self.asked.clear()
             self._keep()
             s = self.sock
         self._drop_sock(s)
@@ -538,18 +537,14 @@ class ChromeLink:
         if m.get("t") != "hi" or not re.fullmatch(r"[0-9a-f]{32}", me) or not re.fullmatch(r"[0-9a-f]{32}", mn) or not hmac.compare_digest(_mac(self.state["key"], f"ext|{n}|{mn}|{me}"), str(m.get("mac") or "")):
             return
         with self.lock:
-            if not self.state["who"] and not set(self.state["codes"]) & {str(x) for x in m.get("c") or [] if x}:
-                self.why = "wait"
-                k.send({"t": "code"})
-                if me not in self.asked and len(self.asked) < 20:
-                    self.asked.add(me)
-                    threading.Thread(target=self.open, daemon=True).start()      # 확장을 막 넣으셨다 — 차선우 프로필에 깨우기 탭을 띄워 그 크롬인지 확인
-                return
             if self.state["who"] and self.state["who"] != me:      # 다른 크롬(회사·본부장님 프로필)에 넣은 확장과는 잇지 않는다
-                self.why = "other"
-                return
-            if not self.state["who"]:
-                self.state["who"], self.state["codes"] = me, []
+                if self.on.is_set() or self.where()[2] != 1:
+                    self.why = "other"
+                    return
+                self.state["who"] = ""                     # 앞 크롬에서 빼고 이 크롬에만 넣으셨다 — 옮겨 오신 것이다
+            self.name = self.where()[1]
+            if not self.state["who"]:                      # 확장을 넣으신 크롬이 곧 차선우 크롬이다(짝 열쇠를 가진 우리 확장만 여기까지 온다)
+                self.state["who"], self.why = me, ""
                 self._keep()
             old = self.sock
         self._drop_sock(old)                            # 앞 연결의 뒷정리(탭·기다리던 일·크롬 손)가 끝난 뒤에 새 연결을 세운다
@@ -700,7 +695,7 @@ class ChromeLink:
         return f"ws://127.0.0.1:{self.port}/cdp/now"
 
     def public(self) -> dict:
-        return {"on": self.on.is_set(), "paired": bool(self.state["who"]), "other": self.why in ("other", "wait"), "folder": str(self.folder), "profile": self.profile}
+        return {"on": self.on.is_set(), "paired": bool(self.state["who"]), "other": self.why == "other", "folder": str(self.folder), "name": self.name if self.on.is_set() else ""}
 
     def _chrome(self) -> str:
         if self.exe:
@@ -713,6 +708,34 @@ class ChromeLink:
 
     def _data(self) -> str:
         return self.user_data or os.path.join(os.environ.get("LOCALAPPDATA") or "", "Google", "Chrome", "User Data")
+
+    def where(self) -> tuple:
+        """우리 확장이 들어 있는 크롬 자리 (폴더 이름, 크롬에 보이는 이름, 몇 군데에 들어 있나). 번호로 정해 두지 않는다 — 여럿이면 가장 나중에 넣으신 곳. 확장 번호가 있는지만 본다."""
+        d, got = self._data(), []
+        try:
+            names = [n for n in os.listdir(d) if re.fullmatch(r"(?i)default|profile \d{1,4}", n)]
+        except OSError:
+            names = []
+        for n in names:
+            for f in ("Secure Preferences", "Preferences"):
+                try:
+                    with open(os.path.join(d, n, f), encoding="utf-8") as h:
+                        e = ((json.load(h).get("extensions") or {}).get("settings") or {}).get(self.ext)
+                except (OSError, ValueError, AttributeError):
+                    continue
+                if isinstance(e, dict) and e.get("path"):
+                    t = str(e.get("last_update_time") or e.get("first_install_time") or e.get("install_time") or "0")
+                    got.append((int(t) if t.isdigit() else 0, n))
+                    break
+        if not got:
+            return ("", "", 0)
+        n = max(got)[1]
+        try:
+            with open(os.path.join(d, "Local State"), encoding="utf-8") as h:
+                name = str(json.load(h)["profile"]["info_cache"][n].get("name") or "")
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            name = ""
+        return (n, name[:40], len(got))
 
     def ready(self, wait=20.0) -> dict:
         """이어져 있으면 바로. 아니면 차선우 프로필로 크롬을 열어(이미 열려 있으면 그 창에 깨우기 탭 하나) 이어지기를 기다린다. 돌려줌 = {ok} 또는 {why, line, hint}."""
@@ -727,28 +750,25 @@ class ChromeLink:
         if self.on.wait(wait):
             return {"ok": True}
         if self.why == "other":
-            return self._no("other", LOST, "다른 크롬에 넣은 확장이 붙으려 했습니다. 차선우 크롬이 맞으면 설정의 「다시 잇기」 를 눌러 주세요")
-        if self.why == "wait":
-            return self._no("other", LOST, "확장이 다른 크롬에 들어 있습니다. 작업 표시줄의 차선우 크롬에 넣어 주세요")
+            return self._no("other", LOST, "다른 크롬에 넣은 확장이 붙으려 했습니다. 이제 그 크롬을 쓰시려면 설정의 「다시 잇기」 를 눌러 주세요")
         return self._no("lost", LOST, "차선우 크롬에 확장이 켜져 있는지 보시고 「다시 잇기」 를 눌러 주세요")
 
     def open(self):
         """차선우 프로필로 크롬을 켠다(켜져 있으면 그 창에 깨우기 탭 하나). 돌려줌 = 못 켠 까닭 또는 None. 15초 안에 거듭 켜지 않는다."""
-        exe, d = self._chrome(), self._data()
+        exe, d, prof = self._chrome(), self._data(), self.where()[0]
         if not exe:
             return self._no("nochrome", "이 컴퓨터에서 크롬을 찾지 못했습니다", "크롬이 깔려 있는지 봐 주세요")
-        if not re.fullmatch(r"(?i)default|profile \d{1,4}", self.profile) or not os.path.isfile(os.path.join(d, self.profile, "Preferences")):      # 없는 이름으로 켜면 크롬이 새 프로필을 만든다
+        if not prof:
+            if not self.user_data:                      # 확장이 어느 크롬에도 없다 — 아무 크롬이나 열지 않는다
+                return self._no("noext", "아직 확장을 넣은 크롬이 없습니다", "차선우가 쓸 크롬에 확장을 넣어 주세요. 넣으신 그 크롬으로 이어집니다")
+            prof = self.profile
+        if not re.fullmatch(r"(?i)default|profile \d{1,4}", prof) or not os.path.isfile(os.path.join(d, prof, "Preferences")):      # 없는 이름으로 켜면 크롬이 새 프로필을 만든다
             return self._no("noprofile", "작업 표시줄의 차선우 크롬 자리를 찾지 못했습니다", "차선우 크롬을 한 번 여신 뒤 「다시 잇기」 를 눌러 주세요")
         with self.lock:
             if time.time() - self.opened <= 15:
                 return None
             self.opened = time.time()
-            c = ""
-            if not self.state["who"]:
-                c = secrets.token_hex(16)
-                self.state["codes"] = (self.state["codes"] + [c])[-20:]
-                self._keep()
-        go = [exe, f"--profile-directory={self.profile}"] + ([f"--user-data-dir={self.user_data}"] if self.user_data else []) + [f"http://127.0.0.1:{self.port}/hello" + (f"?c={c}" if c else "")]
+        go = [exe, f"--profile-directory={prof}"] + ([f"--user-data-dir={self.user_data}"] if self.user_data else []) + [f"http://127.0.0.1:{self.port}/hello"]
         kw = {"start_new_session": True}
         if os.name == "nt":                             # 앱의 자식으로 두지 않는다 — 앱을 다시 켤 때(taskkill /T) 본부장님 크롬이 같이 꺼지지 않게
             go, kw = ["cmd", "/c", "start", ""] + go, {"creationflags": 0x08000000}

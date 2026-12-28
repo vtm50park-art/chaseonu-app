@@ -4791,7 +4791,7 @@
     if (k && $("linkBox").hidden) { old.open = false; old.firstElementChild.hidden = false; }      // 옛 칸은 없애지 않고 접어 둔다
     $("linkBox").hidden = $("linkTitle").hidden = !k;
     if (k) {      // 결정 54: 로그인해 두신 차선우 크롬에 확장으로 잇는다
-      $("linkNow").textContent = k.on ? "이어져 있습니다" : k.paired ? "차선우 크롬과 연결이 끊겼습니다" : "아직 잇지 않았습니다. 그 전까지는 따로 연 크롬 창에서 일합니다"; $("linkNow").classList.toggle("ok", !!k.on);
+      $("linkNow").textContent = k.on ? "이어져 있습니다" + (k.name ? ` · 크롬 이름 「${k.name}」` : "") : k.paired ? "차선우 크롬과 연결이 끊겼습니다" : "아직 잇지 않았습니다. 그 전까지는 따로 연 크롬 창에서 일합니다"; $("linkNow").classList.toggle("ok", !!k.on);
       if ($("linkDir").dataset.dir !== (k.folder || "")) { $("linkDir").dataset.dir = k.folder || ""; $("linkDir").textContent = k.folder || ""; } $("linkHow").hidden = !!k.on; $("linkAgain").textContent = k.paired ? "다시 잇기" : "잇기";
       if (k.on || k.hint || k.lost) $("linkMsg").textContent = k.on ? "" : k.hint || "앱을 한 번 껐다 켜 주세요";
       if (!linkTimer) linkTimer = setInterval(linkWatch, 3000);
