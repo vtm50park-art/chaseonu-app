@@ -16,7 +16,7 @@ OPEN_ROOM = 420     # open_tools 설명 몫(묶음이 다 빠졌을 때 기준)
 _RX = lambda t: re.compile(t, re.I)
 NAME_RX = {         # 묶음 이름을 직접 부른 말
     "method_shelf": _RX(r"공법|스킬|책장"),
-    "kling": _RX(r"클링|kling"), "topview": _RX(r"탑\s*뷰|topview|시댄스|seedance|마기|magi"), "elevenlabs": _RX(r"일레븐|eleven\s*labs|elevenlabs"),
+    "kling": _RX(r"클링|kling"), "dropshot": _RX(r"드롭\s*샷|dropshot"), "topview": _RX(r"탑\s*뷰|topview|시댄스|seedance|마기|magi"), "elevenlabs": _RX(r"일레븐|eleven\s*labs|elevenlabs"),
     "google": _RX(r"구글|google|드라이브|지메일|메일|gmail|캘린더|달력"), "media_edit": _RX(r"편집|ffmpeg|자막"),
     "web_search": _RX(r"검색|웹에서|인터넷"), "files_read": _RX(r"자료|pdf|문서"), "memory_shelf": _RX(r"지난\s*(번|주|달|대화)|저번|접때|그때|(기존|이전|다른)\s*(대화|방)|이전에|잊|까먹|잖아|기로\s*(했|한)|기억\s*(나|안|하)|(전에|예전에|어제|아까)\s*(\S+\s*)?(말|얘기|이야기)"), "comfy_image": _RX(r"그림|그려|일러스트|썸네일|포스터"),
     "comfy_video": _RX(r"(영상|비디오|동영상).{0,8}(만들|뽑|생성|돌려)|(영상|비디오|동영상)(으)?로|움직이게|움직이는\s*(영상|그림|사진)|빠른\s*시험용|화질용|\bltx|\bwan\b"),
@@ -41,12 +41,12 @@ WORD_RX = {         # 이름은 없지만 그 묶음이 할 일로 보이는 말
     "model_hands": _RX(r"모델|엔진|허깅|설치"), "browser_hands": _RX(r"https?://|주문|페이지|화면|누르|누를|눌러|클릭|접속|들어가"),
     "self_hands": _RX(r"버그\s*(잡|고)|에러\s*(잡|고)|오류\s*(잡|고)|고치라|수정하라|수리하라|갈아\s*엎|고칠\s*수|막(혔|힌|는)\s*.{0,4}(풀|뚫)|(또|다)\s*막|먹통|되게\s*(해|만들)|버튼|단추|문구|글씨|글자\s*(크기|색)|색(깔|상|을|으로)|메뉴|설정|되돌려|되돌리|고쳐|바꿔|바꾸|기능|시간\s*제한|새\s*도구"),
 }
-ABOUT = {"method_shelf": "우리 공법(만드는 순서) 찾고 읽기", "kling": "영상·그림 만들기", "topview": "광고 영상·그림 만들기", "elevenlabs": "목소리·효과음·받아쓰기", "google": "메일·드라이브·일정", "media_edit": "영상·사진 자르기·합치기·자막",
+ABOUT = {"method_shelf": "우리 공법(만드는 순서) 찾고 읽기", "kling": "영상·그림 만들기", "dropshot": "영상·그림·소리 만들기", "topview": "광고 영상·그림 만들기", "elevenlabs": "목소리·효과음·받아쓰기", "google": "메일·드라이브·일정", "media_edit": "영상·사진 자르기·합치기·자막",
          "web_search": "웹 검색·주소 열기", "files_read": "자료 폴더 읽기", "memory_shelf": "지난 대화에서 찾기", "comfy_image": "그림 그리기", "comfy_video": "영상 만들기(이 PC, 0원)", "comfy_hands": "그림·영상 모델 찾기와 받기·사진 고치기",
          "pc_hands": "PC 명령·파일 쓰기", "model_hands": "두뇌 모델 찾기·견주기·바꾸기·그림 엔진 설치", "browser_hands": "웹사이트에서 직접 누르고 입력하기, 보기 전용 아님",
          "self_hands": "이 앱 스스로 고치기·새 도구 만들기", "my_tools": "직접 만든 도구"}
 # 필요하다는 단서가 없을 때 남기는 순서(앞이 먼저). 여기 없는 추가 도구는 그다음
-ORDER = ["method_shelf", "web_search", "files_read", "memory_shelf", "pc_hands", "browser_hands", "comfy_image", "comfy_video", "comfy_hands", "google", "model_hands", "self_hands", "media_edit", "kling", "elevenlabs", "topview"]
+ORDER = ["method_shelf", "web_search", "files_read", "memory_shelf", "pc_hands", "browser_hands", "comfy_image", "comfy_video", "comfy_hands", "google", "model_hands", "self_hands", "media_edit", "kling", "elevenlabs", "topview", "dropshot"]
 
 
 def by_group(specs: dict) -> dict:

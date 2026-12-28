@@ -43,7 +43,7 @@ _PAST_ASK = re.compile(r"(?:지난|이전|예전|옛날?|다른|기존|앞)\s?(?
 LOST = "앱이 다시 켜져 닫혔습니다. 아무것도 하지 않았습니다."
 STALE = "오래 기다려 닫혔습니다. 아무것도 하지 않았습니다."
 PAID_LINE = "유료 도구 예외 — 이번 한 건만 켜집니다"      # 결정 26: 추가 유료 서버의 카드(paid_gate.CARD_LINE 과 같은 글)
-OUTSIDE_GROUPS = ("google", "kling", "topview", "elevenlabs")      # 내장이지만 연결한 바깥 서비스
+OUTSIDE_GROUPS = ("google", "kling", "topview", "elevenlabs", "dropshot")      # 내장이지만 연결한 바깥 서비스
 # 사용자 자기 구글에서 읽기만 하는 내장 도구 — 「자료 읽기」 로 다룬다(그 대화에서 ✅ 한 번이면 이어짐).
 #  이름을 보고 짐작하지 않는다. 여기 적힌 것만이고, 새 도구·만들기·보내기·일정 넣기·추가 서버의 같은 이름 도구는 들지 않는다.
 GOOGLE_READ_ONLY = {"gmail_list": "메일 찾기", "gmail_read": "메일 읽기", "drive_list": "드라이브 목록 보기", "drive_read": "드라이브 파일 읽기",
@@ -53,6 +53,8 @@ GOOGLE_READ_ONLY = {"gmail_list": "메일 찾기", "gmail_read": "메일 읽기"
 LOOKUP_ONLY = {
     "kling": {"kling_status", "who_am_i", "query_tasks", "query_membership_and_credits"},
     "topview": {"topview_status", "topview_show_creation", "topview_query_task", "topview_get_credit", "topview_list_credit_logs", "topview_get_generation_config"},
+    "dropshot": {"dropshot_status", "list_models", "list_assets", "list_elements", "list_voices", "list_avatars", "list_characters", "list_templates", "list_canvases", "get_generation",
+                 "wait_generations", "get_canvas_run", "get_credit_balance", "get_credit_usage", "get_subscription"},
     "elevenlabs": {"elevenlabs_status", "creative_list_voices", "account_get_usage", "creative_get_flow_run_status", "eleven_list_voices", "eleven_get_usage"},
 }
 _ID_KEY = r'"(?:id|ids|[A-Za-z]+_ids?|[a-z][A-Za-z]*I[dD]s?)"\s*:\s*'

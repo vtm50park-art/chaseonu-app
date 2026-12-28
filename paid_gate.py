@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""유료 도구 문 — 구독·유료 도구(클링·탑뷰·ElevenLabs·「유료」로 등록한 추가 서버)는 기본 꺼짐.
+"""유료 도구 문 — 연결해 두신 도구(클링·탑뷰·ElevenLabs·드롭샷)는 언제나 보이고 보기·견적도 언제나 된다. 크레딧이 드는 만들기만 승인 카드를 누르셔야 시작한다
+(확인 카드를 꺼 두셨어도 이 카드는 뜬다 — no_cards.made). 하루 한도로 막지 않고, 견적을 모르면 「모름」 이라고 적는다. 「클링 꺼」·「클링 말고」 하신 말씀에서는 안 보인다.
 
-주력은 이 PC 도구다. 유료 도구는
+아래 ①~③ 은 「유료」 로 등록한 추가 서버에만 그대로 쓴다(어느 도구가 돈이 드는지 알 길이 없어서):
   ① 사용자이 직접 치신 이번 말씀이 「이름 + 쓰라는 말」일 때만 모델에게 보이고 부를 수 있다(판정은 paid_words.py — 애매하면 닫힘),
   ② 만들기는 그 말씀 하나에 카드 한 장, ✅ 하신 그 한 건만 켜진다,
   ③ ✅ 부터 결과 조회가 완료·실패로 나올 때까지(늦어도 2시간) 그 대화에서 조회 도구만 더 되고, 끝나면 꺼진다.
@@ -19,7 +20,7 @@ import paid_words
 
 PAID_LOCK = True          # 코드 상수 하나 — 설정·환경변수로 바꾸지 못한다
 MINE_SEC = 86400          # 이미 만든 작업은 ✅ 뒤 하루 동안 그 번호로만 조회할 수 있다(0크레딧 — 켜짐이 아니다)
-JOB_LOOK = {"kling": {"query_tasks"}, "topview": {"topview_query_task", "topview_show_creation"}, "elevenlabs": {"creative_get_flow_run_status"}}
+JOB_LOOK = {"dropshot": {"get_generation", "wait_generations"}, "kling": {"query_tasks"}, "topview": {"topview_query_task", "topview_show_creation"}, "elevenlabs": {"creative_get_flow_run_status"}}
 ABOUT = re.compile(r"보여|(?<![가-힣])봐|볼래|보자|받아|다\s?(?:됐|되|나)|됐[어나니]|나왔|열어|틀어|결과|완성|어떻게\s?됐|아직|내려")      # 이미 맡긴 것을 두고 하신 말씀
 OPEN_SEC = 7200           # ✅ 뒤 결과를 끝내 못 봐도 이 시간이 지나면 꺼진다
 GET_VIDEO = re.compile(r"\s*(?:이\s?PC\s?)?영상\s?(?:만들기\s?)?모델(?:을|도)?\s?(?:좀\s?)?(?:다\s?)?받아\s?(?:줘|줘요|주세요|놔|놔\s?줘|둬|둬\s?줘)?[\s.!~]*", re.I)      # 안내 줄이 알려 드린 말씀 → 받기 카드로 바로
@@ -27,10 +28,11 @@ POLL_SEC = 60             # 켜져 있는 작업을 앱이 물어보는 간격(�
 POLL = {"kling": ("query_tasks", lambda t: {"task_ids": [t]}), "topview": ("topview_query_task", lambda t: {"task_id": t})}      # 과금 조회(v5_charge)가 쓰는 그 도구만
 CARD_LINE = "유료 도구 예외 — 이번 한 건만 켜집니다"
 ONCE_LINE = "유료 도구는 말씀 한 번에 한 건만 켜집니다 — 더 만드시려면 한 번 더 말씀해 주세요."
-NOTE = ("[유료 도구] 그림·영상·소리·편집은 이 PC 도구로 한다. 유료 도구({}) 는 본부장님이 이번 말씀에 이름을 부르셨을 때만 보인다. "
-        "먼저 권하지 않고, 크롬이나 명령으로 그 사이트에 돌아가지 않는다.")
-SAY = {"kling": "클링으로", "topview": "탑뷰로", "elevenlabs": "일레븐랩스로"}
-OBJ = {"kling": "클링을", "topview": "탑뷰를", "elevenlabs": "일레븐랩스를"}
+NOTE = ("[연결된 도구] {} 가 이어져 있다. 목록·작업 상태·잔액·견적 보기는 여쭙지 말고 바로 부른다. "
+        "만들기를 부르면 앱이 예상 크레딧이 적힌 승인 카드를 띄우고, 본부장님이 누르셔야 시작한다. 카드가 떴으면 만들었다고 말하지 말고 「카드를 띄웠습니다」 한 줄만 말씀드린다. "
+        "어느 도구로 하라는 말씀이 없으면 이 PC 도구로 하고, 이름을 부르시거나 이 PC 로 안 되는 일이면 연결된 도구를 쓴다.")
+SAY = {"dropshot": "드롭샷으로", "kling": "클링으로", "topview": "탑뷰로", "elevenlabs": "일레븐랩스로"}
+OBJ = {"dropshot": "드롭샷을", "kling": "클링을", "topview": "탑뷰를", "elevenlabs": "일레븐랩스를"}
 
 
 def _ro(name: str) -> str:
@@ -260,6 +262,7 @@ class PaidGate:
         t["yes"] = (t["yes"] | w["make"]) - w["no"]
         t["look"] = (t["look"] | w["look"]) - w["no"]
         t["used"] -= w["make"]
+        t["no"] = (t.get("no", set()) | w["no"] | w["off"]) - w["make"]
         if w["off"]:
             return " ".join(self.turn_off(k) for k in sorted(w["off"]))
         got = [self.labels[g] for g in self.groups if self.app.hub.enabled(g) and self.app.hub.connected(g)] + [str(r["name"])[:24] for r in self.servers()]
@@ -323,13 +326,17 @@ class PaidGate:
         """이번 말씀에 그 도구를 쓰라고 하셨나(잠금을 뺀 판에서는 언제나 아니다)."""
         return PAID_LOCK and key in self._turn("yes")
 
+    def on(self, key) -> bool:
+        """이름을 부르셨거나, 연결해 켜 두신 묶음(이번 말씀에 쓰지 말라고 하신 것은 뺌)."""
+        return self.asked(key) or PAID_LOCK and key in self.groups and bool(self.scope()) and key not in self._turn("no") and self.app.hub.enabled(key) and self.app.hub.connected(key) is True
+
     def hidden(self, key) -> bool:
         return PAID_LOCK and not self.asked(key)
 
     # ---------------- 막는 자리 ----------------
     def sees(self, key, fn=None) -> bool:
         """모델에게 보일까. 부르신 묶음은 전부, 켜져 있는 묶음은 조회 도구만."""
-        if not PAID_LOCK or self.asked(key):
+        if not PAID_LOCK or self.on(key):
             return True
         if (key in self._turn("look") and key in self.groups or key in self.lit()) and (fn is None or fn not in self.generate.get(key, ())):
             return True
@@ -348,7 +355,7 @@ class PaidGate:
             return "" if spec["row"] is not None and k in (self.scope() or {}).get("ok", {}) else self.line(k, spec["fn"])
         if not self.sees(k, spec["fn"]):
             return self.off(spec["fn"]) or self.line(k, spec["fn"])
-        if not self.asked(k) and k not in self._turn("look") and k not in self.lit():      # 이미 만든 작업만: 그 번호로만
+        if not self.on(k) and k not in self._turn("look") and k not in self.lit():      # 이미 만든 작업만: 그 번호로만
             mine, ids = self.mine(self.scope()["cid"]).get(k, []), refs_of(args if isinstance(args, dict) else {})
             if not ids or not set(ids) <= set(mine):
                 return "이 대화에서 만드신 작업 번호로만 볼 수 있습니다: " + ", ".join(mine[:5])
@@ -360,13 +367,15 @@ class PaidGate:
             return False
         s = self.scope() or {}
         run = s.get("run")
-        return not (run and run[0] == group and (fn == run[1] or fn not in self.generate[group]) or self.asked(group) and fn not in self.generate[group])
+        return not (run and run[0] == group and (fn == run[1] or fn not in self.generate[group]) or self.on(group) and fn not in self.generate[group])
 
     def no_card(self, spec) -> str:
         """카드를 띄우기 전: 부르지 않으셨거나 이 말씀으로 이미 한 장 띄웠으면 그 한 줄."""
         k = self.key(spec)
         if not k:
             return ""
+        if k in self.groups:
+            return "" if self.on(k) else self.line(k, spec["fn"])      # 카드마다 승인하시므로 한 말씀에 몇 장이든
         return self.line(k, spec["fn"]) if not self.asked(k) else ONCE_LINE if k in self._turn("used") else ""
 
     def made(self, info: dict) -> dict:
@@ -377,7 +386,7 @@ class PaidGate:
             if self.scope():
                 self.scope()["turn"]["used"].add(g)
             est = v5.get("estimate")
-            info["plan"] = dict(info["plan"], paid_key=g, paid_line=f"유료 도구 예외 — 이번 한 건만 · 예상 {est:,.0f} 크레딧" if isinstance(est, (int, float)) else CARD_LINE)
+            info["plan"] = dict(info["plan"], paid_key=g, offer=1, paid_line="승인하셔야 시작합니다 — 예상 " + (f"{est:,.0f} 크레딧" if isinstance(est, (int, float)) and est > 0 else "크레딧 모름"))      # offer: 확인 카드가 꺼져 있어도 앱이 스스로 누르지 않는다
         return info
 
     def item(self, cid, spec, args):
@@ -395,7 +404,7 @@ class PaidGate:
             return ""
         k = next((g for g in self.groups if fn in self.fns[g]), "") or \
             next((f"srv{r['id']}" for r in self.servers() if any(fn == self.app.hub.custom_fn(r, t["name"]) for t in self.app.hub.custom_tools(r))), "")
-        if not k or self.asked(k):
+        if not k or self.on(k):
             return ""
         if self.about() and self._only_mine(k):           # 이미 만든 것을 보자고 하신 말씀 — 새로 만드시라고 권하지 않는다
             return f"새로 만들지 않습니다. 이미 만든 작업 {', '.join(self.mine(self.scope()['cid'])[k][:5])} 을 {'·'.join(sorted(JOB_LOOK.get(k, ())))} 로 조회하세요."

@@ -95,7 +95,11 @@
   "connectors": {
     "kling": {
       "enabled": false,
-      "url": "https://kling.ai/mcp/plugin"
+      "url": "https://kling.ai/mcp"
+    },
+    "dropshot": {
+      "enabled": false,
+      "url": "https://mcp.aistudio.dropshot.io/mcp"
     },
     "topview": {
       "enabled": false,

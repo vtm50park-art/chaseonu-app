@@ -39,6 +39,9 @@
 | 어떤 말에 어떤 도구를 쓰나 | `tool_fit.py` |
 | 앱이 스스로 고치기 | `self_fix.py`, `self_restart.py`, `self_test.py` |
 | 새 판 받아 깔기 | `self_update.py` |
+| 주인이 로그인해 둔 크롬에서 일하기 | `chrome_link.py`, `chrome_ext/` |
+| 클링·탑뷰·일레븐랩스·드롭샷 연결 | `mcp/remote_bridge.py`, `oauth_remote.py` |
+| 크레딧 승인 카드(확인 카드를 꺼도 뜸) | `paid_gate.py` |
 | 확인 카드(기본 꺼짐) | `no_cards.py`, 설정 `confirm_cards` |
 | 도구가 서로 붙는 큰 줄기 | `server.py` |
 

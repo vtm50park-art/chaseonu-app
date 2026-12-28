@@ -18,9 +18,10 @@ NAMES = [
     ("topview", "std", rf"{_H}(?:탑뷰\s)?(?:[시씨]댄스|마기\s?2|(?:seedance|magi[\s-]?2){_Z})(?:\s?\d(?:\.\d)?)?"),
     ("topview", "top", rf"{_H}탑뷰(?!_)|{_A}topview(?:\s서비스)?{_Z}"),
     ("topview", "magi", rf"{_H}마기(?!\s?2)|{_A}magi(?![\s-]?2){_Z}"),
+    ("dropshot", "std", rf"{_H}드롭\s?샷(?!_)|{_A}drop\s?shot{_Z}"),
     ("elevenlabs", "std", rf"{_H}일레븐\s?랩스?|{_A}eleven\s?labs{_Z}"),
 ]
-_ANY = r"(?:클링|[시씨]댄스|마기|탑뷰|일레븐|kling|topview|seedance|eleven)"
+_ANY = r"(?:클링|[시씨]댄스|마기|탑뷰|일레븐|드롭\s?샷|kling|topview|seedance|eleven|dropshot)"
 COMMON = {"목소리", "이미지", "동영상", "비디오", "효과음", "배경음", "디자인", "썸네일", "video", "image", "music", "voice", "sound", "photo", "audio"}
 
 _INS = r"(?:으로|로|에서|한테|에게|(?:을|를)?\s?(?:써서|사용해서|사용해|이용해서|이용해|켜서|켜고))"
@@ -70,7 +71,7 @@ def _mask(t: str):
 
     def q(m):      # 「클링」 으로 — 이름만 따옴표에 넣으신 것은 그대로
         s = m.group(1).strip()
-        return s if re.fullmatch(r"(?:클링|탑뷰|일레븐\s?랩스?|kling|topview)", s, re.I) else " □ "
+        return s if re.fullmatch(r"(?:클링|탑뷰|드롭\s?샷|일레븐\s?랩스?|kling|topview|dropshot)", s, re.I) else " □ "
     for a, z in _PAIRS:
         a_, z_ = re.escape(a), re.escape(z)
         t = re.sub(rf"{a_}([^{a_}{z_}]*){z_}", q, t)

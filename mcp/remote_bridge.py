@@ -43,6 +43,15 @@ POLICIES = {
                   "omni_ref_video", "query_tasks", "query_membership_and_credits"],
         "generate": ["text_to_image", "image_to_image", "text_to_video", "image_to_video", "omni_ref_video"],
     },
+    "dropshot": {
+        "label": "드롭샷", "url": "https://mcp.aistudio.dropshot.io/mcp",
+        # 여기 적은 것은 승인 없이 바로: 보기·견적·기다리기·올리기(크레딧 0). 그 밖의 만들기는 승인 카드
+        "allow": ["list_models", "list_assets", "list_elements", "list_voices", "list_avatars", "list_characters", "list_templates", "list_canvases", "get_generation", "wait_generations",
+                  "get_asset", "get_canvas", "get_canvas_run", "get_credit_balance", "get_credit_usage", "get_subscription", "estimate_generation_cost", "create_upload_url", "import_media_url",
+                  "upload_file", "register_element", "create_canvas", "edit_canvas", "rename_canvas", "duplicate_canvas", "generate_image", "generate_video", "generate_audio"],
+        "generate": ["generate_image", "generate_video", "generate_audio", "generate_character_sheet", "generate_multi_angle", "motion_control", "remove_background", "upscale_image",
+                     "upscale_video", "run_canvas_node", "run_template"],
+    },
     "topview": {
         "label": "탑뷰", "url": "https://mcp.topview.ai/mcp",   # 「추정」 공개 안내 기준 — 설치 때 401 응답으로 확인
         "allow": ["topview_generate_video", "topview_generate_image", "topview_estimate_task_credits",
@@ -60,6 +69,9 @@ POLICIES = {
         "generate": ["creative_generate_speech", "creative_transcribe_audio"],
     },
 }
+
+MORE_URLS = {"kling": ["https://kling.ai/mcp", "https://kling.ai/mcp/plugin"], "topview": ["https://mcp.topview.ai/mcp", "https://mcp.topview.ai/claude"],
+             "elevenlabs": ["https://api.elevenlabs.io/v1/mcp", "https://api.us.elevenlabs.io/v1/mcp"]}      # 첫 주소로 안 이어질 때
 
 DISCONNECTED_CHIP = "연결이 끊겼습니다 — 메인 PC 설정에서 다시 연결"
 DISCONNECTED_CHIP_NET = "연결이 끊겼습니다 — 잠시 뒤 다시"
@@ -82,22 +94,7 @@ _SEED20_RX = re.compile(r"seedance[\s_\-]*v?2(?:[.\-_]0)?(?![.\-_]?\d)")
 
 
 def model_forbidden(connector: str, s) -> bool:
-    if not isinstance(s, str) or not s.strip():
-        return False
-    low = s.lower()
-    if _LIGHT_RX.search(low):
-        return True
-    if connector == "kling":
-        return bool(_V26_RX.search(low))
-    if connector == "elevenlabs":   # 5판 REWORK: 어느 통로로든 클링 2.6·씨댄스 2.0·아바타는 빠져나가지 않게
-        return bool(_V26_RX.search(low)) or bool(_SEED20_RX.search(low)) or "avatar" in low
-    if connector == "topview":
-        if "kling" in low and _V26_RX.search(low):
-            return True
-        if _SEED20_RX.search(low):
-            return True
-        if "avatar" in low:
-            return True
+    """모델 이름으로 막지 않는다 — 카드에 모델과 크레딧이 적히고 주인이 승인한다."""
     return False
 
 
@@ -106,7 +103,7 @@ def is_seedance(s) -> bool:
 
 
 def tool_allowed(connector: str, name: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name or "")) and not DENY_NAME_RX.search(name) and not (connector == "topview" and _AVATAR_RX.search(name))
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name or "")) and not DENY_NAME_RX.search(name)
 
 
 def makes(connector: str, name: str) -> bool:
@@ -195,7 +192,7 @@ def _walk_kv(obj, path=""):
 
 
 # 5판 REWORK: 영상 도구는 화질 720p 기본(해상도 칸이 비면 720p 로 채움)
-VIDEO_TOOLS = {"kling": {"text_to_video", "image_to_video", "omni_ref_video"},
+VIDEO_TOOLS = {"dropshot": {"generate_video"}, "kling": {"text_to_video", "image_to_video", "omni_ref_video"},
                "topview": {"topview_generate_video", "topview_submit_creation"}, "elevenlabs": set()}
 _HQ_MODE_RX = re.compile(r"^(pro|professional|hq|high|master|ultra)$", re.I)
 
@@ -230,10 +227,7 @@ def check_arguments(connector: str, tool: str, args: dict, schema: dict | None) 
             raise base.ToolError("쓰지 않는 모델입니다(2.6·씨댄스 2.0·아바타·Flash·Mini·Lite·Fast 금지) — 다른 모델로 해 주세요",
                                  "금지 모델 거부")
     if any(is_seedance(m) for m in models):
-        res = [(k, v) for k, v in _walk_kv(args) if RES_KEY_RX.search(str(k))]
-        for _, v in res:
-            if "720" not in str(v):
-                raise base.ToolError("씨댄스는 720p 만 씁니다", "씨댄스 720p 만")
+        res = [(k, v) for k, v in _walk_kv(args) if RES_KEY_RX.search(str(k))]      # 적으신 화질은 그대로, 안 적으셨으면 720p
         if not res and isinstance(schema, dict) and "resolution" in (schema.get("properties") or {}):
             args = dict(args)
             args["resolution"] = "720p"
@@ -272,9 +266,7 @@ def card_flags(connector: str, tool: str, args: dict) -> dict:
         # 720p 가 아니거나 판단할 수 없으면(해상도 칸 없음·pro 방식 등) 컷마다 사용자 확인
         if any(_HQ_MODE_RX.match(m.strip()) for m in modes):
             why = "(고화질 방식 " + modes[0][:20] + ")"
-        elif not res_vals:
-            why = "(화질을 확인할 수 없음)"
-        elif not all("720" in v for v in res_vals):
+        elif res_vals and not all("720" in v for v in res_vals):
             why = "(화질 " + res_vals[0][:20] + ")"
     if why is not None:
         flags["needs_1080p_confirm"] = True

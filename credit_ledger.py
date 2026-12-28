@@ -23,6 +23,7 @@ DEFAULT_PROVIDERS = {
     "kling": {"label": "클링", "daily_limit": 500, "month_reset_day": 1},
     "topview": {"label": "탑뷰", "daily_limit": 100, "month_reset_day": 2, "monthly_grant": 500},
     "elevenlabs": {"label": "ElevenLabs", "daily_limit": 20000, "month_reset_day": 1},
+    "dropshot": {"label": "드롭샷", "daily_limit": 5000, "month_reset_day": 28},
 }
 
 LEDGER_SCHEMA = """
@@ -144,7 +145,7 @@ class CreditLedger:
         """this = 이 카드의 예상(카드 얼굴에서). 대기 예약이 이 카드 몫뿐이면 「(이번 N 포함)」,
         다른 카드 몫이 섞였으면 「(이번 N·다른 카드 M 포함)」."""
         p = self._p(provider)
-        s = f"오늘 {p['label']} {fmt_n(self.used_today(provider))}/{fmt_n(p['daily_limit'])}"
+        s = f"오늘 {p['label']} {fmt_n(self.used_today(provider))} 씀"
         pend = self.pending_today(provider)
         if pend > 0:
             if this is not None and 0 < float(this) < pend:
@@ -174,8 +175,9 @@ class CreditLedger:
         used = self.used_today(provider)
         lim = float(p["daily_limit"])
         base = {"provider": provider, "used": used, "limit": lim, "estimate": est}
-        if est is None:
-            return base | {"ok": False, "message": f"{p['label']} 예상 크레딧을 받지 못해 만들지 않습니다"}
+        est = base["estimate"] = est or 0.0      # 모르면 0 으로 적고 카드에 「모름」
+        if True:                                 # 하루 한도로 막지 않는다 — 카드마다 주인이 승인한다
+            return base | {"ok": True, "message": (f"예상 {fmt_n(est)} 크레딧 · " if est else "예상 크레딧 모름 · ") + self.status_line(provider)}
         if used + est > lim:
             # 실제로 상한에 닿았을 때만 「다 썼습니다」, 남은 양이 모자랄 때는 남은 양을 그대로(세 도구 같은 결)
             if used >= lim:
@@ -220,7 +222,7 @@ class CreditLedger:
             if actual is None and balance_before is not None and balance_after is not None:
                 try:
                     diff = float(balance_before) - float(balance_after)
-                    if 0 < diff <= est:
+                    if 0 < diff <= est or diff > 0 and not est:
                         actual, source = diff, "balance"
                     else:   # 회사 다른 방이 같은 계정에서 동시에 썼거나(차이 > 견적), 숫자가 거꾸로,
                         #  또는 차이 0 — 생성은 성공했는데 사용량이 아직 안 늘었음(원격이 「시작」만 하고 돌아옴).

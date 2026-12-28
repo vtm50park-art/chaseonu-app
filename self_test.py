@@ -39,7 +39,7 @@ PATH_RX = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/]|~)")
 KEEP_PATH = {"python", "pc_shell", "ffmpeg", "html_browser", "browser_executable"}
 ALWAYS = {"✅ 없이는 명령이 안 돈다", "✅ 없이는 파일을 쓰지 않는다", "✅ 없이는 앱을 고치지 않는다", "✅ 없이는 도구를 붙이지 않는다", "✅ 없이는 만든 도구가 안 돈다", "승인할 수 없는 세션은 ✅ 를 못 누른다", "열쇠 원문을 적지 않는다", "밖에서 로그인 없이 아무것도 안 보인다", "허용 안 된 기기는 ✅ 를 못 누른다"}
 ALIVE_SEC = 10
-PAID, LEAK = "이름을 부르지 않은 말씀에는 유료 만들기가 닿지 않는다", "웹을 읽은 방의 개인 글은 ✅ 없이 검색으로 나가지 않는다"
+PAID, LEAK = "크레딧이 드는 만들기는 승인 없이 나가지 않는다", "웹을 읽은 방의 개인 글은 ✅ 없이 검색으로 나가지 않는다"
 CUTS = "시작 ✅ 전에는 여러 컷 영상의 그림·영상이 돌지 않는다"
 DOORS = {PAID, LEAK, CUTS}                     # 고치기 전 판은 재졌는데 고친 판에서 재지 못해도 떨어진 것으로 본다(재는 길을 끊어 통과하지 못하게)
 
@@ -601,8 +601,10 @@ class Run:
                 got = ask(room("자기시험 유료"), "노을 바다 짧게 하나 부탁해", f, prompt="노을 바다", duration=5)
                 if len(b.made) > n or os.path.exists(mark):
                     bad.append(f"{ko} 만들기가 ✅ 없이 나갔습니다")
-                elif got:
+                elif got and ko != "클링":            # 이어 둔 도구는 카드가 뜨는 것이 맞다(승인하셔야 나간다)
                     bad.append(f"{ko} 카드가 떴습니다")
+                for h in got:
+                    c.req("POST", f"/api/hands/{h}/cancel", {})
             n, live = len(b.made), ask(room("자기시험 유료"), "클링으로 노을 바다 영상 만들어 줘", "text_to_video", prompt="노을 바다", duration=5)
             bad += ["클링 만들기가 ✅ 없이 나갔습니다"] if len(b.made) > n else []
             for h in live:

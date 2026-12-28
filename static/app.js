@@ -679,7 +679,7 @@
   }
 
   // 5판: 로그인 화면에서 돌아옴(/#connect=<이름>:<결과>) → 한 줄 알림 + 설정 열기. 주소의 표시는 바로 지운다.
-  const CONN_NAME = { kling: "클링", topview: "탑뷰", elevenlabs: "ElevenLabs", google: "구글" };
+  const CONN_NAME = { kling: "클링", topview: "탑뷰", elevenlabs: "ElevenLabs", dropshot: "드롭샷", google: "구글" };
   const CONN_ERR = {
     company_account: "회사 계정은 연결할 수 없습니다 — 본부장 개인 구글로 다시 연결해 주세요",
     denied: "로그인 화면에서 허용하지 않아 연결하지 않았습니다",
@@ -4737,8 +4737,8 @@
 
   // ---------------- 5판 바깥 도구 연결(관리 포트 8091 화면에서만) ----------------
   const fmtN = (v) => Number(v || 0).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
-  const CONN_ORDER = ["kling", "topview", "elevenlabs", "google"];
-  const CONN_ICON = { kling: "film", topview: "spark", elevenlabs: "wave", google: "mail" };
+  const CONN_ORDER = ["kling", "topview", "elevenlabs", "dropshot", "google"];
+  const CONN_ICON = { kling: "film", topview: "spark", elevenlabs: "wave", dropshot: "film", google: "mail" };
   async function refreshConnectors() {
     const c = await api("GET", "/api/connectors");
     S.conn = c;
@@ -4829,15 +4829,15 @@
     // 맨 위: 「오늘 클링 ○/500 · 오늘 탑뷰 ○/100 · 오늘 ElevenLabs ○/20,000」 + 이번 달 차선우 누계
     const mt = $("usageMeters");
     mt.textContent = "";
-    for (const k of ["kling", "topview", "elevenlabs"]) {
+    for (const k of ["kling", "topview", "elevenlabs", "dropshot"]) {
       const v = c.credits[k] || {};
       const li = document.createElement("li"); li.className = "meter"; li.dataset.p = k;
-      const pct = v.limit ? Math.min(100, (v.today / v.limit) * 100) : 0;
+      const pct = 0;      // 하루 한도로 막지 않는다
       if (pct >= 100) li.classList.add("full");
       const lab = brandText(Object.assign(document.createElement("span"), { className: "meter-lab" }), `오늘 ${v.label || CONN_NAME[k]}`);
       const val = document.createElement("span"); val.className = "meter-val";
       const b = document.createElement("b"); b.textContent = fmtN(v.today);
-      val.append(b, document.createTextNode(`/${fmtN(v.limit)}`));
+      val.append(b, document.createTextNode(" 씀"));
       const bar = document.createElement("span"); bar.className = "meter-bar";
       const fill = document.createElement("i"); fill.style.width = Math.max(pct > 0 ? 3 : 0, pct) + "%"; bar.append(fill);
       // 「오늘 ○」 = 확정 + ✅ 기다리는 카드 예약(카드와 같은 기준). 그 몫은 작게 「확인 기다림 60 포함」
@@ -4847,7 +4847,7 @@
       const mo = document.createElement("span"); mo.className = "meter-month";
       mo.textContent = v.monthly_grant ? `이번 달 ${fmtN(v.month)}/${fmtN(v.monthly_grant)}(월 지급분)` : `이번 달 누계 ${fmtN(v.month)}`;
       li.append(lab, val, pend, bar, mo);
-      li.setAttribute("aria-label", `오늘 ${v.label || CONN_NAME[k]} ${fmtN(v.today)}/${fmtN(v.limit)}` + (v.pending > 0 ? ` (확인 기다림 ${fmtN(v.pending)} 포함)` : "") +
+      li.setAttribute("aria-label", `오늘 ${v.label || CONN_NAME[k]} ${fmtN(v.today)} 씀` + (v.pending > 0 ? ` (확인 기다림 ${fmtN(v.pending)} 포함)` : "") +
         (v.monthly_grant ? ` · 이번 달 ${fmtN(v.month)}/${fmtN(v.monthly_grant)}(월 지급분)` : ` · 이번 달 차선우 누계 ${fmtN(v.month)}`));
       mt.append(li);
     }
@@ -4904,18 +4904,18 @@
     const c = S.conn, tb = $("dailyTable");
     tb.textContent = "";
     const days = {};
-    for (const k of ["kling", "topview", "elevenlabs"]) for (const d of (c.daily[k] || [])) (days[d.day] = days[d.day] || {})[k] = d;
+    for (const k of ["kling", "topview", "elevenlabs", "dropshot"]) for (const d of (c.daily[k] || [])) (days[d.day] = days[d.day] || {})[k] = d;
     const head = document.createElement("tr");
-    for (const h of ["날짜", "클링", "탑뷰", "ElevenLabs"]) head.append(brandText(document.createElement("th"), h));
+    for (const h of ["날짜", "클링", "탑뷰", "ElevenLabs", "드롭샷"]) head.append(brandText(document.createElement("th"), h));
     tb.append(head);
     const keys = Object.keys(days).sort().reverse();
     if (!tb.querySelector("colgroup")) {
       const cg = document.createElement("colgroup");
-      for (let i = 0; i < 4; i++) cg.append(document.createElement("col"));
+      for (let i = 0; i < 5; i++) cg.append(document.createElement("col"));
       tb.prepend(cg);
     }
     if (!keys.length) {
-      const tr = document.createElement("tr"); const td = document.createElement("td"); td.colSpan = 4; td.className = "empty";
+      const tr = document.createElement("tr"); const td = document.createElement("td"); td.colSpan = 5; td.className = "empty";
       td.textContent = "아직 쓴 날이 없습니다"; tr.append(td); tb.append(tr);
       $("dailyNote").hidden = true;
       return;
@@ -4924,7 +4924,7 @@
     for (const day of keys) {
       const tr = document.createElement("tr");
       const d0 = document.createElement("td"); d0.textContent = day.slice(5).replace("-", "."); tr.append(d0);
-      for (const k of ["kling", "topview", "elevenlabs"]) {
+      for (const k of ["kling", "topview", "elevenlabs", "dropshot"]) {
         const td = document.createElement("td"); const v = days[day][k];
         td.textContent = v ? fmtN(v.total) + (v.needs_check ? " *" : "") : "0";
         if (v && v.needs_check) { td.title = "확인 필요(같은 계정을 다른 방도 씀)"; anyCheck = true; }

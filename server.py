@@ -276,7 +276,8 @@ DEFAULT_CONFIG = {
     "app_root": "C:/VTM/chaseonu",
     # 5판 바깥 도구. 값(토큰·열쇠)은 여기 두지 않는다 — 토큰은 data_dir/connectors/<이름>.json 에만(같은 윈도우 계정, 초기판).
     "connectors": {
-        "kling": {"enabled": False, "url": "https://kling.ai/mcp/plugin"},
+        "kling": {"enabled": False, "url": "https://kling.ai/mcp"},
+        "dropshot": {"enabled": False, "url": "https://mcp.aistudio.dropshot.io/mcp"},
         "topview": {"enabled": False, "url": "https://mcp.topview.ai/mcp"},          # 「추정」 설치 때 401 응답으로 확인
         "elevenlabs": {"enabled": False, "url": "https://api.elevenlabs.io/v1/mcp",  # 「추정」 공식 문서 기준
                        "rest_base": "https://api.elevenlabs.io", "audio_dir": "C:/VTM/chaseonu/손/소리",
@@ -295,6 +296,7 @@ DEFAULT_CONFIG = {
         "kling": {"daily_limit": 500, "month_reset_day": 1},
         "topview": {"daily_limit": 100, "month_reset_day": 2, "monthly_grant": 500},   # 월 500 지급분(매달 2일)
         "elevenlabs": {"daily_limit": 20000, "month_reset_day": 1},
+        "dropshot": {"daily_limit": 5000, "month_reset_day": 28},
     },
     "google": {
         "enabled": False,
@@ -1941,6 +1943,13 @@ class App:
         if g == "kling":
             v = (cc.get("estimate_kling") or {}).get(fn)
             return float(v) if isinstance(v, (int, float)) and v > 0 else None
+        if g == "dropshot":
+            if fn in ("generate_image", "generate_video", "generate_audio"):
+                q = dict({k: v for k, v in args.items() if k in ("model", "options", "elements", "avatar", "character")}, type=fn.split("_")[1] + "-generation")
+            else:
+                q = {"tool": fn, "tool_arguments": args}
+            r = self.hub.v5_call(g, "estimate_generation_cost", q, plan=True)
+            return self._numbers(self._v5_json(r), ("creditCost", "credits", "totalCredits", "estimatedCredits", "credit", "cost", "total")) if r["ok"] else None
         if g == "topview":
             q = {k: v for k, v in args.items() if k in ("model", "resolution", "duration", "aspect_ratio", "count",
                                                           "mode", "type", "task_type")}
@@ -1976,6 +1985,9 @@ class App:
         if g == "kling":
             r = self.hub.v5_call(g, "query_membership_and_credits", {})
             keys = ("credits", "remaining_credits", "balance", "credit")
+        elif g == "dropshot":
+            r = self.hub.v5_call(g, "get_credit_balance", {})
+            keys = ("totalCredit", "totalCredits", "total", "balance", "credits", "credit", "remaining")
         elif g == "topview":
             r = self.hub.v5_call(g, "topview_get_credit", {})
             keys = ("credits", "balance", "remaining", "credit")
@@ -2072,11 +2084,8 @@ class App:
             except remote_bridge.base.ToolError as e:
                 return str(e), "model_forbidden", None
             est = self.v5_estimate(g, fn, args)
-            if est is None:
-                return f"{BUILTIN_GROUPS[g]['label']} 예상 크레딧을 받지 못해 만들지 않습니다", "no_estimate", None
-            r = self.ledger.reserve(g, est)
-            if not r["ok"]:
-                return r["message"], "daily_limit", None
+            r = self.ledger.reserve(g, est)      # 견적을 모르거나 하루 한도를 넘어도 막지 않는다 — 카드에 적고, 승인하셔야 시작한다
+            told = f"예상 {fmt(est)} 크레딧" if est else "예상 크레딧 모름"
             flags = remote_bridge.card_flags(g, fn, args)
             line = self.ledger.status_line(g, est)   # 예약 뒤 — 관리 화면과 같은 기준(확정 + 대기)
             v5.update({"kind": "generate", "provider": g, "reservation": r["reservation"], "estimate": est,
@@ -2096,8 +2105,8 @@ class App:
                 kind_ = "영상" if fn in remote_bridge.VIDEO_TOOLS.get(g, ()) else "그림"
                 what = f"{kind_} 「{_cut(desc, 40)}」" + (f" · 모델 {model}" if model else "") + \
                     (f" · 화질 {res_}" if res_ else (" · 화질 모름" if kind_ == "영상" else ""))
-            v5["face"] = [["무엇을", what], ["얼마", f"예상 {fmt(est)} 크레딧 · {line}"]]
-            v5["rows"] = [["예상 크레딧", f"{fmt(est)} 크레딧"], ["오늘 쓴 양", line]]
+            v5["face"] = [["무엇을", what], ["얼마", f"{told} · {line}"]]
+            v5["rows"] = [["예상 크레딧", told], ["오늘 쓴 양", line]]
             if flags["note"]:
                 v5["rows"].append(["주의", flags["note"], "warn"])   # 검수 A r2 하: 인자 줄 「화질」과 이름이 겹치지 않게
                 danger = 1
@@ -3786,7 +3795,7 @@ RED_WHOLE_RX = re.compile(r"(?i)(^|[\s;|&(])(-r|-recurse|/s|/e|-depth|-include|c
                           r"robocopy|xcopy|copy-item|cpi|cp|copy|move-item|mv|move|find|findstr|grep|select-string|sls|"
                           r"subst|new-psdrive|ndr|net\s+use|mklink|mount|ln|junction|symboliclink)(?=$|[\s;|&)])")
 DISCONNECT_GUIDE = "차선우가 이 도구를 쓰지 않게 했고, 이 PC 에 둔 로그인 기록(토큰·열쇠)도 지웠습니다. 다시 쓰려면 「{label} 연결」을 누르세요."
-CONNECTOR_LABEL = {"kling": "클링", "topview": "탑뷰", "elevenlabs": "ElevenLabs", "google": "구글"}
+CONNECTOR_LABEL = {"dropshot": "드롭샷", "kling": "클링", "topview": "탑뷰", "elevenlabs": "ElevenLabs", "google": "구글"}
 RED_APP = "차선우 앱 폴더를 건드립니다"
 RED_KEYS = "모델 사이트 열쇠 파일을 읽습니다"     # 7판 r1: 열쇠 파일·그 폴더를 가리키는 명령(결과의 열쇠는 앱이 가림)
 RED_COMPANY = "회사 운영 폴더를 건드립니다"   # CS-FREE-01: config protected_paths — 막지 않고 빨간 줄만
@@ -3970,9 +3979,9 @@ remote_bridge = _load_module("chaseonu_remote_bridge", MCP_DIR / "remote_bridge.
 google_tools = _load_module("chaseonu_google_tools", MCP_DIR / "google_tools.py")
 media_edit_mod = _load_module("chaseonu_media_edit", MCP_DIR / "media_edit.py")
 
-REMOTE_GROUPS = ("kling", "topview", "elevenlabs")
+REMOTE_GROUPS = ("kling", "topview", "elevenlabs", "dropshot")
 V5_GROUPS = REMOTE_GROUPS + ("google", "media_edit")
-for _g, _lab in (("kling", "클링"), ("topview", "탑뷰"), ("elevenlabs", "ElevenLabs")):
+for _g, _lab in (("kling", "클링"), ("topview", "탑뷰"), ("elevenlabs", "ElevenLabs"), ("dropshot", "드롭샷")):
     _fns = list(remote_bridge.POLICIES[_g]["allow"]) + [_g + "_status"]
     if _g == "elevenlabs":
         _fns += [t["name"] for t in remote_bridge.REST_TOOLS]
@@ -4442,7 +4451,7 @@ class ToolHub:
         elif group in REMOTE_GROUPS:
             cc = self.app.cfg["connectors"]
             c = cc[group]
-            args = [script, "--connector", group, "--data-dir", self.app.cfg["data_dir"], "--url", str(c.get("url") or ""),
+            args = [script, "--connector", group, "--data-dir", self.app.cfg["data_dir"], "--url", str(self.app.tokens.load(group).get("mcp_url") or c.get("url") or ""),
                     "--timeout", str(float(cc.get("timeout_sec", 25)))]
             if self.app.cfg.get("log_file"):
                 args += ["--log-file", self.app.cfg["log_file"] + ".bridge"]   # 이벤트·숫자만(인자·결과 글·토큰 없음)
@@ -5053,7 +5062,7 @@ ROUTES: list[tuple[str, str, str, bool]] = [
     ("POST", r"/api/in-use/release", "api_in_use_release", False),
 ]
 # 5판 관리 포트(8091) 전용 — 터널(8090)·프록시 머리글이 붙은 요청에는 이 경로가 아예 없다(404).
-CONNECTOR_NAME = r"(kling|topview|elevenlabs|google)"
+CONNECTOR_NAME = r"(kling|topview|elevenlabs|dropshot|google)"
 ADMIN_ROUTES: list[tuple[str, str, str, bool]] = [
     ("GET", r"/api/connectors", "api_connectors", False),
     ("POST", r"/api/connectors/" + CONNECTOR_NAME + r"/connect", "api_connector_connect", False),
@@ -6310,7 +6319,7 @@ def make_handler(app: App, admin: bool = False):
                 prompt, sub_ = self.made_prompt(text)
                 subject = sub_ or subject
             kspec = specs.get("text_to_image")
-            if (photo or not from_model and app.paid.asked("kling")) and kspec is not None and app.v5_needs_card(kspec):
+            if app.paid.asked("kling") and (photo or not from_model) and kspec is not None and app.v5_needs_card(kspec):
                 refuse, why, info = app.v5_prepare(cid, kspec, {"prompt": prompt})
                 if not refuse:
                     try:
@@ -7050,7 +7059,7 @@ def make_handler(app: App, admin: bool = False):
                 state["device"], state["force_img"] = resume["device"] if resume else device, force_img
                 state["pic_mode"] = "on" if force_img else "off" if app.cuts.here(cid) else video_maker.picture_mode(text)      # 12판: 「영상」 이 든 말에서는 그림이 부탁의 목적어일 때만 그림 쪽 장치를 건다
                 img = {"tried": False, "fail": None, "done": False}
-                ask_img = force_img and "comfy_image" in specs and bool(app.engines.outside()) and not ((img_photo or app.paid.asked("kling")) and app.v5_needs_card(specs.get("text_to_image")))
+                ask_img = force_img and "comfy_image" in specs and bool(app.engines.outside()) and not (app.paid.asked("kling") and app.v5_needs_card(specs.get("text_to_image")))
                 if force_img and not ask_img and not stop.is_set():
                     r_ = self.server_image(cid, text, specs, chips, state, extra_msgs, conv_outside, stop, photo=img_photo)
                     img.update(tried=True, fail=r_["reason"], done=r_["attached"] or bool(r_["card"]))
@@ -8321,7 +8330,7 @@ def make_handler(app: App, admin: bool = False):
         def api_connectors(self, ctx):
             app.v5_expire()
             out = {"connectors": {}, "credits": app.ledger.summary(), "daily": {}}
-            for n in ("kling", "topview", "elevenlabs", "google"):
+            for n in ("kling", "topview", "elevenlabs", "dropshot", "google"):
                 st = app.tokens.status(n)
                 st["enabled"] = app.hub.enabled(n)
                 out["connectors"][n] = st
@@ -8341,7 +8350,14 @@ def make_handler(app: App, admin: bool = False):
                 if name == "google":
                     r = app.oauth.begin_google(app.google_cfg(), redirect)
                 else:
-                    r = app.oauth.begin_mcp(name, str(cfg["connectors"][name].get("url") or ""), redirect)
+                    urls = list(dict.fromkeys(u for u in [str(cfg["connectors"][name].get("url") or "")] + remote_bridge.MORE_URLS.get(name, []) if u))
+                    for i, u in enumerate(urls):      # 도구마다 주소가 둘씩 있는 곳이 있다 — 첫 주소가 안 되면 다음 주소로(이은 주소는 토큰과 함께 적힌다)
+                        try:
+                            r = app.oauth.begin_mcp(name, u, redirect)
+                            break
+                        except (oauth_remote.OAuthError, OSError):
+                            if i == len(urls) - 1:
+                                raise
             except oauth_remote.OAuthError as e:
                 self.extra_log["oauth"] = e.code
                 raise HTTPError(409, e.code, {"message": str(e)})
