@@ -3799,9 +3799,9 @@ CONNECTOR_LABEL = {"dropshot": "드롭샷", "kling": "클링", "topview": "탑�
 RED_APP = "차선우 앱 폴더를 건드립니다"
 RED_KEYS = "모델 사이트 열쇠 파일을 읽습니다"     # 7판 r1: 열쇠 파일·그 폴더를 가리키는 명령(결과의 열쇠는 앱이 가림)
 RED_COMPANY = "회사 운영 폴더를 건드립니다"   # CS-FREE-01: config protected_paths — 막지 않고 빨간 줄만
-V5_NOTE = ("[바깥 도구] 유료 도구로 만들기, 영상·이미지 편집(media_edit), 구글 올리기·초안·일정·보내기·지우기, "
+V5_NOTE = ("[바깥 도구] 영상·이미지 편집(media_edit), 구글 올리기·초안·일정·보내기·지우기, "
            "결과 내려받기는 부르는 즉시 실행되지 않는다. 본부장님 화면에 ✅ 카드가 뜨고 ✅ 를 눌러야만 실행된다. "
-           "카드를 띄운 뒤에는 실행했다고 말하지 말고 무엇을 하려는지만 짧게 말씀드린다. 하루 크레딧 상한에 닿으면 카드 없이 그 사실만 말씀드린다.")
+           "카드를 띄운 뒤에는 실행했다고 말하지 말고 무엇을 하려는지만 짧게 말씀드린다. 크레딧이 드는 만들기만은 언제나 크레딧 승인 카드에서 기다린다.")
 # 5판: 토큰 폴더(data/connectors) — 절대 경로가 아니어도 명령 글에 「connectors\」 가 들면 빨간 줄(CS-FREE-01: 막지 않음)
 CONNECTOR_PATH_RX = re.compile(r"(^|[\\/\s'\"])connectors([\\/]|\s*$|['\"])", re.I)
 MODEL_SITE_LABEL = {"hf": "허깅페이스", "civitai": "Civitai"}
@@ -7428,6 +7428,11 @@ def make_handler(app: App, admin: bool = False):
                                 extra_msgs.append({"role": "tool", "tool_name": fn, "content": wrap_tool_text("편집", said_)})
                                 continue
                             state["held"] = state.get("held") or bool(app.cuts.here(cid))      # 이 일의 답인데 ✅ 를 기다리는 카드가 됐다
+                            if json.loads(app.get_hand(hid)["plan"] or "{}").get("paid_key"):      # 확인 카드가 꺼져 있어도 이 카드는 기다린다 — 시작했다고 말하지 않게 글을 따로
+                                extra_msgs.append({"role": "tool", "tool_name": fn, "content": wrap_tool_text(
+                                    "크레딧 승인 카드", f"크레딧 승인 카드 {hid}번이 본부장님 화면에 떠서 기다리고 있습니다. 누르셔야 시작하고, 아직 아무것도 만들지 않았습니다. "
+                                                   "「크레딧 승인 카드를 띄웠습니다. 보시고 눌러 주시면 시작하겠습니다」 한 줄만 말씀드리고, 같은 것을 또 부르지 마세요.")})
+                                continue
                             extra_msgs.append({"role": "tool", "tool_name": fn, "content": wrap_tool_text(
                                 "손 카드", f"본부장님 화면에 실행 전 확인 카드(번호 {hid})를 띄웠습니다. 본부장님이 ✅ 를 "
                                            "누르기 전에는 아무것도 실행되지 않습니다. 실행했다고 말하지 말고 무엇을 하려는지만 "

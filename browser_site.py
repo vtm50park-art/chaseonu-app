@@ -30,6 +30,30 @@ import ko_only
 READ_FNS = {"browser_look", "browser_tabs", "browser_table", "browser_scroll", "browser_wait", "browser_back", "browser_tab"}
 POINT_FNS = {"browser_mouse", "browser_keys", "browser_upload"}      # 51판: 자리로 하는 마우스 · 글쇠 · 파일 올리기
 ACT_FNS = {"browser_click", "browser_type", "browser_select", "browser_download"} | POINT_FNS
+# 크레딧이 드는 사이트에서는 만들기·결제 단추를 크롬으로 누르지 않는다 — 크레딧은 승인 카드로만 나간다(주인 말씀 12/28). 보기·로그인·내려받기는 그대로
+PAY_HOST = re.compile(r"(^|\.)(kling\.ai|klingai\.com|topview\.ai|elevenlabs\.io|dropshot\.io)$", re.I)
+PAY_WORD = re.compile(r"생성|만들기|만들어|제작|렌더|합성|업\s*스케일|연장|다시\s*(뽑|만들|생성)|구매|결제|충전|구독|업그레이드|크레딧|시작하기|실행|보내기|전송|"
+                      r"\b(generat\w*|creat\w*|render\w*|upscal\w*|animat\w*|remix\w*|extend\w*|regenerat\w*|submit|run|send|buy|purchase|checkout|subscrib\w*|upgrade\w*|top\s?up|credits?|convert|dub)\b", re.I)
+PAY_SAY = ("이 사이트에서 크레딧이 들 수 있는 단추는 크롬으로 누르지 않습니다. 연결된 도구(클링·탑뷰·ElevenLabs·드롭샷)로 부르면 크레딧 승인 카드가 뜹니다. "
+           "도구가 안 보이면 본부장님께 「설정 → 바깥 도구에서 연결해 주세요」 한 줄만 말씀드리세요.")
+
+
+def pays(fn, a, f, host) -> bool:
+    """크레딧이 나갈 수 있는 누름인가. 이름을 못 읽은 자리도 그렇게 본다."""
+    if not PAY_HOST.search(str(host or "").split(":")[0]):
+        return False
+    names = " ".join(str(x) for x in f.get("labels") or [] if x).strip()
+    if fn == "browser_type":
+        return bool(a.get("submit"))
+    if fn == "browser_mouse" and str(a.get("action")) in ("move", "wheel"):
+        return False
+    if fn == "browser_keys":
+        return bool(re.search(r"enter|return|space", json.dumps(a, ensure_ascii=False), re.I))
+    if fn in ("browser_click", "browser_mouse"):
+        return bool(PAY_WORD.search(names)) or not names and f.get("kind") != "link"
+    return False
+
+
 BROWSER_FNS = READ_FNS | ACT_FNS | {"browser_open", "browser_calc"}
 FIRST_FNS = {"browser_open", "browser_look"}       # 크롬을 아직 안 쓰는 대화에도 늘 보이는 둘(쓰기 시작하면 전부)
 EARLY_FNS = {"browser_click", "browser_type", "browser_mouse", "browser_keys"}      # 52판: 누르기·입력을 켜 두셨으면 이 넷도 처음부터. 대화 길이가 모자란 두뇌에게만 빼고 NOTE_FEW 로 알린다
@@ -766,6 +790,8 @@ class BrowserGate:
             return self._refuse(fn, shown, "아직 연 사이트가 없습니다. browser_open(url) 로 여세요.")
         if self.is_own(host) or self.is_own(fhost):
             return self._refuse(fn, shown, "차선우 앱 자신의 화면은 크롬 손으로 누르지 않습니다.")
+        if pays(fn, a, f, host) or pays(fn, a, f, fhost):
+            return self._refuse(fn, shown, PAY_SAY)
         if self.view:                                         # 여기까지 온 것은 내려받기뿐: 주소가 있는 링크만, 누르지 않고 주소로
             if f.get("kind") != "link" or not f.get("href") or self.reqs.never_open(f.get("labels"), f["href"]):
                 return self._refuse(fn, shown, "이 파일은 주소로 받을 수 없습니다. 본부장님께 「크롬 창에서 직접 눌러 받아 주세요」 하고 알려 드리세요.")
@@ -880,6 +906,8 @@ class BrowserGate:
             return self._refuse(fn, shown, "아직 연 사이트가 없습니다. browser_open(url) 로 여세요.")
         if self.is_own(host) or self.is_own(fhost):
             return self._refuse(fn, shown, "차선우 앱 자신의 화면은 크롬 손으로 누르지 않습니다.")
+        if pays(fn, a, f, host) or pays(fn, a, f, fhost):
+            return self._refuse(fn, shown, PAY_SAY)
         if fn == "browser_mouse":
             kid = self.child(str(f.get("href") or ""), [*(f.get("labels") or []), sc.get("title")], "")
             if kid:

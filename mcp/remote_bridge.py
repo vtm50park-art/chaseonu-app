@@ -58,7 +58,7 @@ POLICIES = {
                   "topview_quote_creation", "topview_submit_creation", "topview_show_creation",
                   "topview_query_task", "topview_get_credit", "topview_list_credit_logs",
                   "topview_get_generation_config"],
-        "generate": ["topview_generate_video", "topview_generate_image", "topview_submit_creation"],
+        "generate": ["topview_generate_video", "topview_generate_image", "topview_submit_creation", "describe_topview_canvas_media"],
     },
     "elevenlabs": {
         "label": "ElevenLabs", "url": "https://api.elevenlabs.io/v1/mcp",   # 「추정」 공식 문서 기준
