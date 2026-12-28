@@ -196,8 +196,26 @@
             </form>
           </div>
           <div id="placeCard" class="card">
+            <h4 id="linkTitle" class="card-title" hidden>차선우 크롬 잇기</h4>
+            <div id="linkBox" class="key-form" hidden>
+              <p id="linkNow" class="link-now" role="status"></p>
+              <p class="hint">본부장님이 로그인해 두신 차선우 전용 크롬 안에서 일합니다. 보고 계신 탭과 다른 크롬은 건드리지 않습니다.</p>
+              <p class="hint">일하는 동안 크롬 맨 위에 「차선우 크롬 잇기」 가 적힌 줄이 뜨는 것은 정상입니다. 그 줄의 「취소」 를 누르시면 일이 잠시 멈춥니다.</p>
+              <div id="linkHow">
+                <p class="hint">처음 한 번만 넣어 주세요. 차선우 크롬 주소 칸에 <span data-brand translate="no">chrome://extensions</span> 를 넣고 엔터를 누르신 뒤,</p>
+                <p class="hint">① 오른쪽 위 「개발자 모드」 켜기</p><img class="link-pic" src="/link1.png" alt="개발자 모드 켜는 자리" width="540" height="60" loading="lazy">
+                <p class="hint">② 「압축해제된 확장 프로그램 로드」 누르기</p><img class="link-pic" src="/link2.png" alt="확장 프로그램 로드 단추 자리" width="540" height="60" loading="lazy">
+                <p class="hint">폴더 고르는 창이 뜨면, 위쪽 주소 칸에 아래 자리를 붙여 넣고 엔터를 누르신 뒤 「폴더 선택」</p>
+                <p id="linkDir" class="hint" data-brand translate="no"></p>
+                <button id="linkCopy" type="button" class="btn wide link-quiet">폴더 자리 복사</button>
+                <p class="hint">③ 이렇게 보이면 맨 아래 「잇기」 를 눌러 주세요</p><img class="link-pic" src="/link3.png" alt="확장이 들어간 모습" width="480" height="295" loading="lazy">
+              </div>
+              <p id="linkMsg" class="form-msg" role="alert"></p>
+              <button id="linkAgain" type="button" class="btn wide">다시 잇기</button>
+            </div>
+            <details id="placeOld" class="place-old" open><summary class="adv-sum" hidden><span>예전 방식(지금은 쓰지 않습니다)</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
             <h4 class="card-title">차선우 크롬 프로필 자리</h4>
-            <p class="hint">차선우가 로그인해 둔 크롬을 크롬 손이 그대로 쓰게 하는 칸입니다. 차선우 크롬 창의 주소 칸에 아래 단추로 복사한 글을 붙여 넣고 엔터를 누르시면 「프로필 경로」 줄이 나옵니다. 그 줄을 그대로 여기에 붙여 넣어 주세요.</p>
+            <p id="placeHint" class="hint">차선우가 로그인해 둔 크롬을 크롬 손이 그대로 쓰게 하는 칸입니다. 차선우 크롬 창의 주소 칸에 아래 단추로 복사한 글을 붙여 넣고 엔터를 누르시면 「프로필 경로」 줄이 나옵니다. 그 줄을 그대로 여기에 붙여 넣어 주세요.</p>
             <form id="placeForm" class="key-form" autocomplete="off" novalidate>
               <button id="placeCopy" type="button" class="btn wide quiet">주소 칸에 넣을 글 복사</button>
               <label class="field"><span>프로필 경로</span>
@@ -206,6 +224,7 @@
               <p id="placeMsg" class="form-msg" role="status"></p>
               <div class="place-acts"><button type="submit" class="btn">저장</button><button id="placeFirst" type="button" class="btn quiet">처음 자리로</button></div>
             </form>
+            </details>
           </div>
           <div id="modelKeysCard" class="card">
             <h4 class="card-title">모델 사이트 열쇠</h4>

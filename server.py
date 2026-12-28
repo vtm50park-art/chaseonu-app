@@ -74,6 +74,7 @@ part_say = _load_module("part_say", APP_DIR / "part_say.py")             # 50판
 context_trim = _load_module("context_trim", APP_DIR / "context_trim.py")      # 13판 앞 대화를 두뇌에 넣을 때만 되풀이·안내 문장 줄이기
 screen_eye = _load_module("screen_eye", APP_DIR / "screen_eye.py")      # 51판 두뇌의 눈(크롬 화면 그림)
 browser_place = _load_module("browser_place", APP_DIR / "browser_place.py")      # 13판 차선우 크롬 프로필 자리(설정 화면에서 저장)
+chrome_link = _load_module("chrome_link", APP_DIR / "chrome_link.py")      # 결정 54 차선우 전용 크롬 잇기
 model_run = _load_module("model_run", APP_DIR / "model_run.py")          # 13판 받기 → 자리 → 엔진 목록 → 한 번 써 보기
 draw_say = _load_module("draw_say", APP_DIR / "draw_say.py")          # 11판 그림 예고 글 걷기(짧은 예고일 때만)
 chrome_profile = _load_module("chrome_profile", APP_DIR / "mcp" / "chrome_profile.py")      # 13판 ㉖ 크롬 프로필 자리(크롬 손과 같은 규칙)
@@ -243,6 +244,12 @@ DEFAULT_CONFIG = {
         "html_browser": "",                    # 새 글자 HTML→PNG 렌더 브라우저(비우면 엣지·크롬을 찾음)
         # 9판 크롬 손 — 보이는 크롬 창 하나를 전용 프로필로(회사 크롬 프로필과 섞지 않음)
         "browser_profile_dir": "C:/chaseonu/browser-profile",
+        # 결정 54: 본부장님이 로그인해 두신 차선우 전용 크롬(작업 표시줄)에서 일한다. 윈도우에서 처음 값 켬, false 면 예전처럼 따로 띄운 창
+        "browser_link": os.name == "nt",
+        "browser_link_dir": "C:/chaseonu/chrome-link",             # 크롬에 넣을 확장과 짝 열쇠
+        "browser_link_profile": "Profile 2",
+        "browser_link_port": 8092,
+        "browser_link_data": "",                                    # 시험에서만(비우면 크롬의 기본 자리)
         "browser_shots_dir": "C:/chaseonu/browser-shots",          # 화면 사진(고객 정보가 찍힘 — 저장소 밖, 로그인한 화면에만)
         "browser_download_dir": "C:/chaseonu/손/내려받음",
         "browser_headless": False,             # 시험에서만 true(보이지 않는 창)
@@ -480,7 +487,7 @@ def load_config(path: str | None) -> dict:
     cfg["tools"]["browser_profile_dir"] = str(cfg["tools"].get("browser_profile_dir") or "").strip().strip("\"'“”").strip() or first_profile      # chrome://version 에서 따옴표째 붙여 넣은 값도
     cfg["tools"]["_browser_profile_new"] = chrome_profile.may_make(cfg["tools"]["browser_profile_dir"], first_profile, str(base_dir))
     for k in ("files_dir", "images_dir", "comfy_workflow", "pc_work_dir", "comfy_dir", "comfy_workflows_dir",
-              "comfy_edit_workflow", "browser_profile_dir", "browser_shots_dir", "browser_download_dir"):
+              "comfy_edit_workflow", "browser_profile_dir", "browser_shots_dir", "browser_download_dir", "browser_link_dir"):
         cfg["tools"][k] = absdir(cfg["tools"][k])
     vd = cfg["tools"].get("videos_dir")
     cfg["tools"]["videos_dir"] = absdir(vd) if vd else re.sub(r"[^\\/]+[\\/]*$", "영상", cfg["tools"]["images_dir"])
@@ -953,6 +960,8 @@ class App:
         self.model_keys_path = os.path.join(self.connectors_dir, "model_sites.json")
         self._keys_cache = (None, [])
         self.place = browser_place.BrowserPlace(self, chrome_profile)      # 저장하신 자리가 config.json 보다 먼저
+        self.link, self.link_lock = None, threading.Lock()         # 결정 54: 차선우 전용 크롬과 잇는 자리
+        self.link_up()
         self.work = work_sites.WorkSites(self, self.mask_key)      # 13판 ㉓ 작업용 깃허브·버셀(열쇠는 data/connectors)
         self.memo = boss_notes.Memo(self, work_sites.looks_secret)      # 13판 ⑮ 사용자 메모장
         REDACTOR["fn"] = self.redact_text
@@ -1031,6 +1040,17 @@ class App:
         auto_prep.start(self)   # 7판(덧붙임 17): 사진 고치기 틀·FFmpeg 를 켜질 때 스스로 준비 — 카드·안내 없이
 
     # ----- 만료 세션 정리 -----
+    def link_up(self):
+        """결정 54: 차선우 크롬과 잇는 자리를 연다(앞 앱이 자리를 늦게 놓아 못 열었으면 다음에 쓸 때 다시)."""
+        t = self.cfg["tools"]
+        with self.link_lock:
+            if self.link is None and t.get("browser_link") is True:
+                try:
+                    self.link = chrome_link.ChromeLink(t["browser_link_dir"], int(t["browser_link_port"]), str(t["browser_link_profile"]), str(t.get("browser_executable") or ""), str(t.get("browser_link_data") or ""))
+                except (OSError, ValueError) as e:
+                    self.log("chrome_link_error", err=type(e).__name__)
+        return self.link
+
     def cleanup_sessions(self) -> int:
         with self.db.lock:
             cur = self.db.conn.execute("DELETE FROM sessions WHERE expires_at<?", (now(),))
@@ -4108,6 +4128,7 @@ class McpClient:
         self.next_id = 1
         self.tools_cache = None
         self.starts = 0
+        self.env: dict = {}                   # 이 프로세스에만 넘기는 값(실행 줄에 보이지 않게)
         self.graceful = 0.0                   # 9판: 끌 때 표준입력만 닫고 이만큼 기다림(크롬이 로그인을 저장하고 닫히게)
         self.progress_cbs: dict = {}          # 4판: progressToken → fn(params) (손 도구 진행률)
 
@@ -4119,6 +4140,7 @@ class McpClient:
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUTF8"] = "1"
+        env.update(self.env)
         kw = {}
         if os.name == "nt":
             kw["creationflags"] = 0x08000000 | 0x00000200   # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
@@ -4378,11 +4400,12 @@ class ToolHub:
                     "--timeout", str(float(t.get("pc_run_timeout_sec", 600))),
                     "--max-chars", str(int(t.get("pc_output_max_chars", 8000)))]
         elif group == "browser_hands":
+            self.app.link_up()
             args = [script, "--profile-dir", t["browser_profile_dir"], "--profile-new", "1" if t.get("_browser_profile_new", True) else "0", "--shots-dir", t["browser_shots_dir"],
                     "--download-dir", t["browser_download_dir"], "--headless", "1" if t.get("browser_headless") is True else "0",
                     "--sandbox", "0" if t.get("browser_sandbox") is False else "1", "--executable", str(t.get("browser_executable") or ""),
                     "--shots-keep", str(int(t.get("browser_shots_keep", 200))), "--shots-hours", str(float(t.get("browser_shots_hours", 72))),
-                    "--company-hosts", ",".join(str(x) for x in (t.get("browser_company_hosts") or [])), "--hold", "1", "--act", "1" if t.get("browser_act") is True else "0"]      # 나가는 바꾸기·보내기 요청은 언제나 세운다
+                    "--company-hosts", ",".join(str(x) for x in (t.get("browser_company_hosts") or [])), "--hold", "1", "--act", "1" if t.get("browser_act") is True else "0"] + (["--link", self.app.link.url()] if self.app.link and self.app.link.state["who"] else [])      # 나가는 바꾸기·보내기 요청은 언제나 세운다
         elif group == "memory_shelf":
             args = [script, "--db", os.path.abspath(self.app.db.path), "--max-chars", mc]
         elif group in self_fix.BUILTIN:
@@ -4464,6 +4487,7 @@ class ToolHub:
         c = self.client("builtin:" + group, cmd, args)
         if group == "browser_hands":
             c.graceful = 14.0
+            c.env = {"CHASEONU_LINK_KEY": self.app.link.key} if self.app.link else {}      # 확장을 한 번도 잇지 않았으면 예전처럼 따로 띄운 창(크롬 일이 멈추지 않게), 이으시면 그때부터 그 크롬
         return c
 
     def custom_servers(self):
@@ -6501,6 +6525,12 @@ def make_handler(app: App, admin: bool = False):
             if say_ and not img.get("tried"):
                 self.put_chips([{"type": "notice", "text": say_}], chips, state)
 
+        def swap_notice(self, text, old, chips, state):
+            """안내 한 줄. old 를 주면 그 줄 자리에 바꿔 놓는다(다 된 부탁이 답 밑에 남지 않게)."""
+            if old:
+                chips[:] = [c for c in chips if not (c.get("type") == "notice" and c.get("text") == old)]
+            self.put_chips([dict({"type": "notice", "text": text}, **({"swap": old} if old else {}))], chips, state)
+
         def put_chips(self, new, chips, state):
             """카드·안내 칩을 이번 답에 붙이고 화면으로 바로 보낸다."""
             for c in new:
@@ -7236,6 +7266,7 @@ def make_handler(app: App, admin: bool = False):
                             if state["client_ok"]:
                                 state["client_ok"] = self.sse({"type": "browser_busy", "label": browser_site.VERB[fn]})
                             br = app.browser.step(cid, fn, args, stop, text, ok=ok_ is not None)
+                            br = app.browser.wait_human(cid, br, stop, lambda s_, old="": self.swap_notice(s_, old, chips, state))
                             if ok_ is not None:
                                 ok_["ok"] = bool(br["ok"]) and br["kind"] == "result"
                             call["function"]["arguments"] = br["args"]          # 비밀번호가 든 인자는 여기서부터 ●●●●(기억 안에만)
@@ -8194,17 +8225,21 @@ def make_handler(app: App, admin: bool = False):
             self.send_json(200, {"keys": app.model_keys_public()})
 
         def api_browser_place_get(self, ctx):
-            self.send_json(200, app.place.public())
+            self.send_json(200, dict(app.place.public(), **({"link": app.link.public() if app.link else {"on": False, "lost": True}} if cfg["tools"].get("browser_link") is True else {})))
 
         def api_browser_place_put(self, ctx):
             """차선우 크롬 프로필 자리(메인 PC 화면에서만). 막힌 자리·없는 자리는 까닭 한 줄로 돌려주고 저장하지 않는다."""
             b = self.read_json()
+            if isinstance(b, dict) and b.get("again") is True and app.link_up():      # 결정 54 「다시 잇기」: 짝을 새로 맺고 차선우 크롬을 연다
+                app.link.again()
+                r = app.link.ready()
+                return self.send_json(200, dict(app.place.public(), link=dict(app.link.public(), **{k: r[k] for k in ("line", "hint") if k in r})))
             if not isinstance(b, dict) or not isinstance(b.get("path"), str):
                 raise HTTPError(400, "bad_path")
             why = app.place.save(b["path"])
             if why:
                 raise HTTPError(400, "bad_path", {"message": why})
-            self.send_json(200, app.place.public())
+            self.send_json(200, dict(app.place.public(), **({"link": app.link.public()} if app.link else {})))
 
         def api_model_keys_put(self, ctx):
             body = self.read_json()
@@ -8525,6 +8560,8 @@ def main(argv=None):
     finally:
         app.video.closing = True             # 12판: 도는 영상 카드를 「실패」 로 닫지 않게(다시 켜면 이어 본다)
         app.hub.shutdown()
+        if app.link:
+            app.link.close()
         app.flag.release("stop")
         app.log("stop")
         app.selfx.closing()

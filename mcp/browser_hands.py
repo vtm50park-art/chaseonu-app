@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -342,6 +343,42 @@ LOCKED_RX = re.compile(r"(?i)ProcessSingleton|SingletonLock|profile appears to b
 OPEN_FAIL, OPEN_HINT = "사이트가 열리지 않습니다", "주소가 맞는지, 인터넷이 되는지 봐 주세요"
 
 
+# 「사람인지 확인」 에서 막힌 화면인가. 문의 양식 옆에 늘 붙어 있는 작은 확인 칸은 막힌 것이 아니므로, 그림 고르기 창이 떴거나 화면에 그것뿐일 때만
+CHECK_JS = r"""()=>{const big=(e,w,h)=>{const r=e.getBoundingClientRect(),c=getComputedStyle(e);return r.width>=w&&r.height>=h&&r.bottom>0&&r.top<innerHeight&&c.visibility!=='hidden'&&c.display!=='none'&&c.opacity!=='0';};
+const up=e=>{for(let a=e;a;a=a.parentElement){const c=getComputedStyle(a);if(c.visibility==='hidden'||c.display==='none'||c.opacity==='0')return false;}return true;};
+const fs=[...document.querySelectorAll('iframe')].map(e=>[e,String(e.src||'')]),tx=(document.body?document.body.innerText:'').trim(),few=tx.length<900;
+if(/(^|\.)google\.[a-z.]+$/.test(location.hostname)&&location.pathname.startsWith('/sorry'))return true;
+if(fs.some(([e,s])=>/recaptcha\/(api2|enterprise)\/bframe|hcaptcha\.com.*frame=challenge|captcha-delivery\.com/.test(s)&&big(e,200,200)&&up(e)))return true;
+if(few&&fs.some(([e,s])=>/recaptcha\/(api2|enterprise)\/anchor|hcaptcha\.com|challenges\.cloudflare\.com/.test(s)&&big(e,60,30)&&up(e)&&!/size=invisible/.test(s))&&!document.querySelector('textarea:not([name*=captcha]):not([name*=turnstile]):not([style*="display: none"]),input[type=password]'))return true;
+return few&&/^(just a moment|잠시만 기다리십시오|attention required|사람인지 확인)/i.test(document.title.trim());}"""
+
+
+LINK_RX = re.compile(r"ws://127\.0\.0\.1:\d{1,5}/cdp/[\w-]+")
+
+
+LINK_KEY = os.environ.pop("CHASEONU_LINK_KEY", "")      # 앱이 이 프로세스에만 준 열쇠. 이 아래에서 켜는 것에는 넘어가지 않는다
+# 확인 카드가 켜져 있을 때: 보내기 양식이 새 탭으로 가면 붙잡기 전에 나가 버린다 → 같은 탭에서 열리게 해 평소처럼 카드가 뜨게 한다
+SAME_JS = r"""()=>{const W=window,out=t=>{t=String(t||'').trim();if(!t||/^_(self|top|parent)$/i.test(t))return false;if(/^_blank$/i.test(t))return true;
+  for(let w=W;;w=w.parent){try{if([...w.document.querySelectorAll('iframe,frame')].some(f=>f.name===t)||w.name===t)return false;}catch(x){}if(w===w.parent)break;}return true;};
+const put=(f,b)=>/^(get|dialog)$/i.test((b&&b.getAttribute('formmethod'))||f.getAttribute('method')||'get')?null:(b&&b.hasAttribute('formtarget')?b.getAttribute('formtarget'):f.getAttribute('target')||'');
+const far=[...document.forms].some(f=>out(put(f))||[...f.elements].some(b=>b.hasAttribute('formtarget')&&out(put(f,b))));
+if(W.__cs_same){W.__cs_same.t=Date.now();return far;}const S={t:Date.now()};Object.defineProperty(W,'__cs_same',{value:S});
+addEventListener('submit',e=>{const f=e.target,b=e.submitter;if(Date.now()-S.t>7000||!out(put(f,b)))return;      // 차선우가 누른 때만, 새 창으로 가는 것만(안쪽 창으로 보내는 양식은 그대로)
+  const o=b&&b.hasAttribute('formtarget')?[b,'formtarget']:[f,'target'],was=o[0].getAttribute(o[1]);o[0].setAttribute(o[1],'_self');setTimeout(()=>o[0].setAttribute(o[1],was),0);},true);return far;}"""
+
+
+def sorry_query(url: str) -> str:
+    """구글이 막은 화면이면 찾으려던 말(없으면 빈 글)."""
+    try:
+        p = urllib.parse.urlsplit(url)
+        if not p.path.startswith("/sorry"):
+            return ""
+        c = (urllib.parse.parse_qs(p.query).get("continue") or [""])[0]
+        return (urllib.parse.parse_qs(urllib.parse.urlsplit(c).query).get("q") or [""])[0][:200]
+    except ValueError:
+        return ""
+
+
 class Canceled(Exception):
     pass
 
@@ -353,6 +390,8 @@ class Browser(points.Points, threading.Thread):
         super().__init__(name="browser", daemon=True)
         self.a = a
         self.root, self.prof = chrome_profile.split(a.profile_dir)      # 13판 ㉖: 사용자 데이터 폴더 + (적으셨으면) 프로필 이름
+        self.fronted = ""
+        self.link_url = getattr(a, "link", "") or ""      # 결정 54: 차선우 전용 크롬에 잇는 자리(비면 예전처럼 창을 띄운다)
         self.view = getattr(a, "act", 0) not in (1, True)      # 보기 전용(기본): 누르기·넣기·고르기를 스스로 거절
         self.q: queue.Queue = queue.Queue()
         self.pw = self.ctx = self.page = None
@@ -610,7 +649,8 @@ class Browser(points.Points, threading.Thread):
             except Exception:  # noqa
                 pass
             try:
-                ctx.close()
+                if not self.link_url:              # 차선우 전용 크롬은 본부장님 것 — 닫지 않고 손만 뗀다
+                    ctx.close()
             except Exception:  # noqa
                 pass
         if pw is not None:
@@ -633,6 +673,8 @@ class Browser(points.Points, threading.Thread):
                 raise self._cant_open("other", self._raw_line(e))
             raise base.ToolError("크롬을 움직이는 묶음(playwright)이 아직 없습니다. 앱이 설치 카드를 띄웁니다.", "설치 필요",
                                  {"needs_install": "playwright", "python": sys.executable})
+        if self.link_url:
+            return self._ensure_link(sync_playwright, was)
         bad = chrome_profile.problem(self.root, self.prof, bool(getattr(self.a, "profile_new", 1)))
         if bad:                                # 크롬을 켜 보지도, 폴더를 만들지도 않는다
             raise self._cant_open(bad, self.a.profile_dir)
@@ -716,6 +758,61 @@ class Browser(points.Points, threading.Thread):
         self.new_pages = []
         self.reopened = was
         self.ever = True
+
+    def _ensure_link(self, sync_playwright, was):
+        """결정 54: 본부장님이 로그인해 두신 차선우 전용 크롬에 앱의 중계(chrome_link.py)로 잇는다. 새 창을 따로 띄우지 않고, 안 이어지면 까닭 한 줄로 멈춘다."""
+        os.makedirs(self.a.download_dir, exist_ok=True)
+        u = urllib.parse.urlsplit(self.link_url)
+        if not LINK_RX.fullmatch(self.link_url):      # 이 컴퓨터 안의 앱 중계만. 바깥이나 다른 조종 자리에는 붙지 않는다
+            raise base.ToolError("차선우 크롬과 연결이 끊겼습니다. 앱을 한 번 껐다 켜 주세요.", "차선우 크롬과 연결이 끊겼습니다", {"open_fail": "link", "hint": "앱을 한 번 껐다 켜 주세요"})
+        try:
+            q = urllib.request.Request(f"http://{u.netloc}/ready", headers={"X-Key": LINK_KEY})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(q, timeout=45) as r:
+                d = json.loads(r.read().decode("utf-8"))
+        except (OSError, ValueError):
+            d = {"ok": False, "line": "차선우 크롬과 연결이 끊겼습니다", "hint": "앱을 한 번 껐다 켜 주세요"}
+        if not d.get("ok"):
+            raise base.ToolError(f"{d['line']}. {d['hint']}.", d["line"], {"open_fail": "link", "hint": d["hint"]})
+        self.gone = False
+        self.link_url = f"ws://{u.netloc}/cdp/{d['once']}"      # 한 번 쓰면 버려지는 자리
+        try:
+            self.pw = sync_playwright().start()
+            br = self.pw.chromium.connect_over_cdp(self.link_url, timeout=20000)
+            self.ctx = me = br.contexts[0]
+            br.on("disconnected", lambda *_: setattr(self, "gone", True) if self.ctx is me else None)
+            self.ctx.set_default_timeout(8000)
+            self.ctx.on("page", self._on_page)
+            self.ctx.on("dialog", self._on_dialog)
+            for p in self.ctx.pages:
+                self._hook(p)
+            if self.a.hold:
+                self._watch_net()
+            pages = [p for p in self.ctx.pages if not p.is_closed()]
+            self.page = pages[-1] if pages else self.ctx.new_page()
+            for p in pages or [self.page]:
+                self.owner.setdefault(p, "hand")
+        except base.ToolError:
+            raise
+        except Exception as e:  # noqa
+            self._close()
+            raise base.ToolError("차선우 크롬과 연결이 끊겼습니다. 「다시 잇기」 를 눌러 주세요.", "차선우 크롬과 연결이 끊겼습니다", {"open_fail": "link", "hint": "「다시 잇기」 를 눌러 주세요", "raw": re.sub(r"/cdp/[\w-]+", "/cdp/", self._raw_line(e))[:1500]})
+        self.new_pages = []
+        self.reopened = False
+        self.ever = True
+
+    def human_check(self) -> str:
+        """지금 화면이 「사람인지 확인」 에서 막혀 있나: "" 아님 · "go" 막힘 · "?" 넘어가는 중이라 모름. 보기만 한다 — 풀거나 피해 가지 않는다."""
+        try:
+            return "go" if self.page.evaluate(CHECK_JS) else "" if self.page.evaluate("document.readyState") != "loading" else "?"
+        except Exception:  # noqa — 넘어가는 중
+            return "?"
+
+    def t_human(self, args):
+        """앱이 속으로 물음: 본부장님이 누르셨나. 창을 새로 열거나 화면을 만지지 않는다."""
+        if self.ctx is None or self.gone or self.page is None or self.page.is_closed():
+            return {"text": "", "structured": {"gone": True}}
+        self.page.wait_for_timeout(1)
+        return {"text": "", "structured": {"human": bool(self.human_check())}}
 
     def _reopen(self, pages):
         """이어 열린 화면은 붙잡기를 켜기 전에 열려 그 화면의 요청이 붙잡히지 않는다 → 같은 주소를 한 번 새로 연다. 크롬 손이 연 것으로 본다."""
@@ -880,6 +977,13 @@ class Browser(points.Points, threading.Thread):
     def _fire(self, fn):
         """화면에 실제로 손대는 바로 그 순간. ✅ 받은 동작이면 그 화면 요청이 나온 시각을 함께 적는다."""
         self._done_watch()
+        if self.link_url and not self.free and self.net is not None:
+            for f in self.page.frames:
+                try:
+                    self.act["far"] = f.evaluate(SAME_JS) or self.act.get("far")      # 새 탭으로 보내려던 양식이 있던 화면
+                except Exception:  # noqa — 넘어가는 중인 안쪽 화면
+                    pass
+            self.net.send("Chaseonu.guard", {"on": True})      # 못 켜면 여기서 멈춘다 — 막지 못한 채 누르지 않는다
         x, c = self.act, None
         if x["ok"] and self.net is not None:
             try:
@@ -920,6 +1024,8 @@ class Browser(points.Points, threading.Thread):
                     break
         x["used"] = bool(mine) or x["used"]
         if len(mine) == 1 and reqs.other_id(mine[0]["cells"], self.ids):      # 화면(숨은 칸·data-)이 말하는 번호와 다른 번호가 실림
+            return
+        if mine and x.get("far") and mine[0]["nav"]:        # 새 창으로 보내던 것은 예전처럼 무엇이 나가는지 카드로 보여 드린다
             return
         if len(mine) == 1 and mine[0]["page"] is x["page"] and rules.site_of(mine[0]["url"]) == x["site"]:
             self.held.remove(mine[0])
@@ -1300,6 +1406,8 @@ class Browser(points.Points, threading.Thread):
         if np:
             self.page = np[-1]
             self.notes.append("새 탭이 열려 그쪽을 봅니다")
+            if self.link_url and not self.free and self.page.url.startswith("chrome-error:"):
+                self.notes.append("새 창으로 보내려던 것은 확인 카드가 켜져 있어 보내지 않고 막았습니다. 보냈다고 말하지 말고, 본부장님께 크롬에서 직접 눌러 주시면 된다고 말씀드리세요")
         elif self.page is None or self.page.is_closed():
             rest = [p for p in self.ctx.pages if not p.is_closed()]
             if not rest:
@@ -1511,6 +1619,7 @@ class Browser(points.Points, threading.Thread):
         if self._stuck():       # 화면을 통째로 넘기는 요청이 서 있는 동안 크롬은 그 화면을 읽게 해 주지 않는다 → 바로 앞에 본 화면으로 답한다
             return self._look_paused(did, extra)
         self._need_answer()
+        gate = self.link_url and self.human_check() == "go"      # 읽는 사이에 넘어가도 확인 화면의 글을 「막히지 않은 화면」 으로 넘기지 않게 앞뒤로 본다
         for k in range(3):
             try:
                 c = self._collect()
@@ -1552,6 +1661,17 @@ class Browser(points.Points, threading.Thread):
         if login:
             out.append("로그인 화면입니다 — 저장된 로그인이 없습니다. 본부장님께 「크롬 창에서 한 번 로그인해 주세요. 로그인하신 뒤 여기에 『로그인했어』라고 말씀해 주세요」 하고 기다리세요. "
                        "비밀번호를 묻거나 대신 넣지 마세요.")
+        human = self.link_url and (self.human_check() == "go" or gate)
+        if human:
+            out.append("「사람인지 확인」 화면입니다 — 대신 풀지 않습니다. 본부장님이 크롬 화면의 확인 칸을 한 번 눌러 주시면 앱이 알아채고 멈춘 자리부터 이어 줍니다.")
+        if self.link_url and (human or login or ask_pw) and self.fronted != self.page.url:      # 본부장님 손이 필요한 화면일 때만, 한 번만 그 탭을 앞으로
+            self.fronted = self.page.url
+            try:
+                self.page.bring_to_front()
+            except Exception:  # noqa
+                pass
+        if not (human or login or ask_pw):
+            self.fronted = ""
         if ask_pw:
             out.append("비밀번호를 넣는 화면입니다 — 본부장님께 「크롬 창에서 직접 넣어 주세요」 하고 기다리세요. 비밀번호를 묻거나 대신 넣지 마세요.")
         if m["h"] > m["vh"] + 80:
@@ -1568,6 +1688,8 @@ class Browser(points.Points, threading.Thread):
         sc = {"summary": did or "화면 봄", "url": url, "show_url": self.hide(rules.show_url(self.page.url)), "host": rules.host_key(self.page.url),
               "title": title, "shot": self.shot() if shot else "", "login": login, "ask_pw": ask_pw, "company_google": google, "external_text": True,
               "fp": fp, "notes": [self.hide(x) for x in self.notes], "n_items": len(lines), "n_tables": len(c["tables"])}
+        if human:
+            sc["human"], sc["human_q"] = True, sorry_query(self.page.url)
         more_out: list = []
         self.look_points(more_out, sc)            # 그림판 자리는 번호 목록 앞에(긴 화면에서 잘리지 않게)
         out[spot:spot] = more_out
@@ -2474,7 +2596,8 @@ class Browser(points.Points, threading.Thread):
         if not 1 <= i <= len(ps):
             raise base.ToolError(f"탭 번호는 1~{len(ps)} 입니다.", "없는 탭")
         self.page = ps[i - 1]
-        self.page.bring_to_front()
+        if not self.link_url:                      # 차선우 전용 크롬에서는 본부장님이 보고 계신 탭을 바꾸지 않는다(뒤에서도 보이고 눌린다)
+            self.page.bring_to_front()
         self._settle()
         return self.look(f"{i}번째 탭을 봅니다.", f"{i}번째 탭으로")
 
@@ -2484,7 +2607,7 @@ def make_handlers(b: Browser):
         def go(args, ctx):
             if isinstance(args.get("_known"), list):
                 b.book = b.read_book(args.pop("_known"))
-            if fn.__name__ not in ("t_peek", "t_release", "t_drop"):      # 앱이 속으로 묻는 것은 동작이 아니다
+            if fn.__name__ not in ("t_peek", "t_release", "t_drop", "t_human"):      # 앱이 속으로 묻는 것은 동작이 아니다
                 b.stale_before, b.stale_now = b.stale_now, False
             noopen, free = args.pop("_noopen", None) is True, args.pop("_free", None) is True
             eye, unit = args.pop("_eye", None) is True, str(args.pop("_unit", "") or "")
@@ -2510,7 +2633,7 @@ def make_handlers(b: Browser):
             "browser_select": no or h(b.t_select), "browser_scroll": h(b.t_scroll), "browser_back": h(b.t_back), "browser_wait": h(b.t_wait),
             "browser_table": h(b.t_table), "browser_download": h(b.t_download, 600), "browser_tabs": h(b.t_tabs), "browser_tab": h(b.t_tab),
             "browser_mouse": no or h(b.t_mouse), "browser_keys": no or h(b.t_keys), "browser_upload": no or h(b.t_upload, 180), "browser_calc": points.t_calc,
-            "_peek": h(b.t_peek), "_release": h(b.t_release), "_drop": h(b.t_drop), "_held": b.t_held}
+            "_human": h(b.t_human), "_peek": h(b.t_peek), "_release": h(b.t_release), "_drop": h(b.t_drop), "_held": b.t_held}
 
 
 def _t(name, desc, props=None, req=()):
@@ -2533,6 +2656,7 @@ TOOLS = [
     _t("browser_tab", "i 번째 탭으로 옮긴다.", {"i": {"type": "integer"}}, ("i",)),
 ] + points.tools(_t, _N)
 
+LINK_SAY = " 어느 크롬인지 본부장님께 되묻지 않는다."
 HANDS = ("browser_click", "browser_type", "browser_select") + points.POINT_FNS
 VIEW_TOOLS = [t for t in TOOLS if t["name"] not in HANDS + ("browser_open", "browser_download")] + [
     _t("browser_open", "크롬 창에서 주소(url)나 browser_look 의 링크 번호(n)를 열고 화면(번호 목록·글)을 돌려준다. 로그인이 필요한 관리자 사이트도 된다.", {"url": {"type": "string"}, "n": _N}),
@@ -2553,6 +2677,7 @@ def main():
     ap.add_argument("--company-hosts", default="")
     ap.add_argument("--max-chars", type=int, default=14000)
     ap.add_argument("--hold", type=int, default=0)          # 1 = 나가는 바꾸기·보내기 요청을 세운다(앱은 언제나 1. 카드를 띄울 앱이 없으면 세워도 풀 사람이 없음)
+    ap.add_argument("--link", default="")                   # 결정 54: 앱의 중계 자리(ws://127.0.0.1:…). 있으면 창을 띄우지 않고 차선우 전용 크롬에 잇는다
     ap.add_argument("--act", type=int, default=0)           # 1 = 누르기·입력도 함. 0(기본) = 보기 전용
     a = ap.parse_args()
     a.company_hosts = [x.strip() for x in a.company_hosts.split(",") if x.strip()]
@@ -2568,7 +2693,10 @@ def main():
                 signal.signal(getattr(signal, s), bye)
             except (ValueError, OSError):
                 pass
-    base.serve_threaded("chaseonu-browser-hands", "9.8", VIEW_TOOLS if b.view else TOOLS, make_handlers(b), max_chars=a.max_chars)
+    tools = VIEW_TOOLS if b.view else TOOLS
+    if b.link_url:
+        tools = [dict(t, description="본부장님이 로그인해 두신 차선우 전용 크롬에서 " + t["description"].replace("크롬 창에서 ", "") + LINK_SAY) if t["name"] == "browser_open" else t for t in tools]
+    base.serve_threaded("chaseonu-browser-hands", "9.8", tools, make_handlers(b), max_chars=a.max_chars)
     b.shutdown()              # 앱이 꺼지면(표준입력 닫힘) 크롬을 얌전히 닫아 로그인을 남긴다
 
 

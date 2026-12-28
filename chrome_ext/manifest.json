@@ -1,0 +1,27 @@
+{
+ "manifest_version": 3,
+ "name": "차선우 크롬 잇기",
+ "version": "1.0.0",
+ "description": "이 크롬에서 차선우가 연 탭만 차선우 앱(이 컴퓨터 안)과 잇습니다. 다른 탭은 보지 않습니다.",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt/4VYtA8ycMqDRPME+OpXkUbf7F3CwWUogj4itJRHdyRepw0y6hWTeGV9BJQVIpLfsbLCQDOqiTorLjQaMEScgTBmf9sEvcMAjCDpXw2rt50c3LzgOs5XqKe0EukdIe+cq96DqVebg00LIVWJKmfJzTbUpaZ9DBeyJrh4/Tcd9z5revusKcRkfM8+zn3G1wPOifLFf6HraB/5bxxuwm21uGLM8lXvUtAA+YOh8v417xcNEOM7YbrSOo+9VYHf0jcvciDbLyIFreQBOsNvNp0hF0y5rVJam1+gpI53VLKYmAD8LXdX3HFyMgxPANoC+/33+YcfmVIYs0tpkgEg3DVywIDAQAB",
+ "minimum_chrome_version": "125",
+ "incognito": "not_allowed",
+ "permissions": [
+  "debugger",
+  "tabs",
+  "webNavigation",
+  "downloads",
+  "storage",
+  "alarms",
+  "declarativeNetRequest"
+ ],
+ "host_permissions": [
+  "http://127.0.0.1/*"
+ ],
+ "background": {
+  "service_worker": "bg.js"
+ },
+ "action": {
+  "default_title": "차선우 크롬 잇기"
+ }
+}

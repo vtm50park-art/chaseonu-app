@@ -1953,3 +1953,11 @@ section > .sf-more .sf-rows { margin: 0 -12px -6px; max-height: 60vh; }
   .tool-chips .tool-toggle .in { padding: 0 9px; }
 }
 @media (max-width: 440px) and (max-height: 500px) { .tool-chips .tool-toggle { min-height: 36px; height: 36px; } }
+.link-pic { display: block; width: 100%; max-width: 440px; height: auto; margin: 4px 0 10px; border: 1px solid rgba(128, 128, 128, .35); border-radius: 10px; }
+#linkDir { word-break: break-all; }
+.link-now { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: #ffb4a8; word-break: keep-all; }
+.link-now.ok { color: #7fe0a8; }
+#linkBox .link-quiet { margin: 6px 0 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); color: var(--text); box-shadow: none; }
+.place-old > summary { margin-top: 10px; }
+.place-old > summary:not([hidden]) ~ form .btn { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); color: var(--text); box-shadow: none; }
+.place-old[open] > summary svg { transform: rotate(180deg); }

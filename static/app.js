@@ -1676,11 +1676,18 @@
     const s = document.createElement("p"); s.className = "bres-sum"; s.textContent = x.summary || "화면 봄"; t.append(s);
     if (x.hint) { const g = document.createElement("p"); g.className = "bres-title"; g.textContent = x.hint; t.append(g); }
     if (x.open_fail) {      // 13판: 크롬이 안 뜬 카드 — 할 일 단추 하나, 원문은 펼칠 때만
-      const b = Object.assign(document.createElement("button"), { type: "button", className: "mini primary bres-again", textContent: "다시 열기" });
-      b.addEventListener("click", () => sayFromBand(S.convId, "크롬 다시 열어 줘"));
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "mini primary bres-again", textContent: x.open_fail === "link" ? "다시 잇기" : "다시 열기" });
+      b.addEventListener("click", async () => {
+        if (x.open_fail === "link" && S.admin) {      // 결정 54: 메인 PC 화면에서는 짝을 새로 맺고 크롬까지 연 뒤에 이어 간다
+          b.disabled = true; b.textContent = "잇는 중";
+          try { const r = await api("PUT", "/api/browser-place", { again: true }); if (!(r.link || {}).on) { toast((r.link || {}).hint || "아직 이어지지 않았습니다"); return; } } catch (e) { toast("잇지 못했습니다"); return; } finally { b.disabled = false; b.textContent = "다시 잇기"; }
+        }
+        sayFromBand(S.convId, "크롬 다시 열어 줘");
+      });
       if (!["own", "missing", "unlike"].includes(x.open_fail)) t.append(b);
       else if (!S.admin) { if (!String(x.hint || "").includes("메인 PC")) t.append(pcNote("place")); }
       else t.append(Object.assign(document.createElement("button"), { type: "button", className: "mini primary bres-again", textContent: "설정 열기", onclick: () => openModelKeys("place") }));      // 자리를 고쳐야 하는 까닭 — 다시 눌러도 같다
+      if (x.open_fail === "link" && S.admin) t.append(Object.assign(document.createElement("button"), { type: "button", className: "mini bres-again", textContent: "넣는 법 보기", onclick: () => openModelKeys("place") }));
       if (x.raw) t.append(lazyDetails("hand-rawout", "원문 펼치기", () => rawPre(x.raw), false));
     }
     if (x.title && !String(x.summary || "").includes(x.title)) { const h = document.createElement("p"); h.className = "bres-title"; h.textContent = x.title; t.append(h); }
@@ -2483,9 +2490,9 @@
     if ($("settings").hidden) await openSettings();
     const pc = $("connGroup").hidden, c = $(pc ? "pcOnlyCard" : site === "place" ? "placeCard" : "modelKeysCard");
     if (!c) return;
-    c.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    c.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: c.offsetHeight > innerHeight * 0.7 ? "start" : "center" });
     c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
-    if (!pc) setTimeout(() => { c.classList.remove("flash"); $(site === "place" ? "placeIn" : site === "civitai" ? "cvKey" : "hfKey").focus({ preventScroll: true }); }, 600);
+    if (!pc) setTimeout(() => { c.classList.remove("flash"); $(site === "place" ? ($("linkBox").hidden ? "placeIn" : "linkAgain") : site === "civitai" ? "cvKey" : "hfKey").focus({ preventScroll: true }); }, 600);
   }
   function plainWhere(t) {   // 8판 r1: 「실행: 컴퓨터 · 사용자 · 작업 폴더」 → 쉬운 말
     return String(t || "").replace(/^실행: 컴퓨터 /, "실행한 곳: ").replace(" · 사용자 ", " · 계정 ").replace(" · 작업 폴더 ", " · 폴더 ");
@@ -3941,6 +3948,7 @@
         body.before(videoList([ev.video]));     // 드라이브에서 받아 살펴본 영상(다시 불러올 때와 같은 칸)
         scrollEnd();
       } else if (ev.type === "notice") {
+        if (ev.swap) for (const n of bot.querySelectorAll(".note")) if (n.textContent === ev.swap) n.remove();      // 다 된 부탁은 새 줄로 바꿔 놓는다
         note(bot, ev.text, false, ev.more);
         scrollEnd();
       } else if (ev.type === "video_offer") {
@@ -4772,7 +4780,22 @@
     } catch (e) { $("mkeyMsg").textContent = e.status === 400 ? "열쇠 모양이 맞지 않습니다" : "저장하지 못했습니다"; }
   }
   // 13판: 차선우 크롬 프로필 자리 — 저장 전에 서버가 자리만 보고, 안 되면 까닭 한 줄
+  let linkTimer = 0;
+  async function linkWatch() {      // 카드가 보이는 동안만 몇 초마다 다시 읽는다 — 확장을 넣으시면 저절로 「이어져 있습니다」
+    if ($("linkBox").hidden || !$("linkBox").offsetParent) { clearInterval(linkTimer); linkTimer = 0; return; }
+    if (document.hidden || $("linkAgain").disabled) return;
+    try { renderPlace(await api("GET", "/api/browser-place")); } catch (e) { /* 다음에 다시 */ }
+  }
   function renderPlace(r) {
+    const k = r.link, old = $("placeOld");
+    if (k && $("linkBox").hidden) { old.open = false; old.firstElementChild.hidden = false; }      // 옛 칸은 없애지 않고 접어 둔다
+    $("linkBox").hidden = $("linkTitle").hidden = !k;
+    if (k) {      // 결정 54: 로그인해 두신 차선우 크롬에 확장으로 잇는다
+      $("linkNow").textContent = k.on ? "이어져 있습니다" : k.paired ? "차선우 크롬과 연결이 끊겼습니다" : "아직 잇지 않았습니다. 그 전까지는 따로 연 크롬 창에서 일합니다"; $("linkNow").classList.toggle("ok", !!k.on);
+      if ($("linkDir").dataset.dir !== (k.folder || "")) { $("linkDir").dataset.dir = k.folder || ""; $("linkDir").textContent = k.folder || ""; } $("linkHow").hidden = !!k.on; $("linkAgain").textContent = k.paired ? "다시 잇기" : "잇기";
+      if (k.on || k.hint || k.lost) $("linkMsg").textContent = k.on ? "" : k.hint || "앱을 한 번 껐다 켜 주세요";
+      if (!linkTimer) linkTimer = setInterval(linkWatch, 3000);
+    }
     const el = $("placeNow"), p = document.createElement("span"); el.textContent = ""; p.dataset.brand = ""; p.translate = false; p.textContent = r.path;
     el.append(r.mine ? "지금 자리(저장하신 것) · " : "지금 자리(처음 그대로) · ", p); $("placeFirst").disabled = !r.mine;
   }
@@ -4782,6 +4805,11 @@
     catch (e) { if (e.status !== 401) m.textContent = (e.data && e.data.message) || "저장하지 못했습니다"; }
   }
   $("placeForm").addEventListener("submit", (e) => { e.preventDefault(); const v = $("placeIn").value.trim(); if (v) savePlace(v); else { $("placeMsg").classList.remove("ok"); $("placeMsg").textContent = "프로필 경로를 붙여 넣어 주세요"; } });
+  $("linkCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("linkDir").dataset.dir || ""); toast("폴더 자리를 복사했습니다 · 폴더 고르는 창의 위쪽 주소 칸에 붙여 넣어 주세요"); } catch (e) { toast("복사하지 못했습니다"); } });
+  $("linkAgain").addEventListener("click", async () => {
+    const b = $("linkAgain"); b.disabled = true; $("linkMsg").textContent = "차선우 크롬을 찾는 중입니다";
+    try { renderPlace(await api("PUT", "/api/browser-place", { again: true })); } catch (e) { $("linkMsg").textContent = "잇지 못했습니다"; } finally { b.disabled = false; }
+  });
   $("placeFirst").addEventListener("click", () => savePlace(""));
   $("placeCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText("chrome://version"); toast("복사했습니다 · 차선우 크롬 창 주소 칸에 붙여 넣어 주세요"); } catch (e) { toast("복사하지 못했습니다 · 주소 칸에 chrome://version 이라고 적어 주세요"); } });
   $("hfKeyForm").addEventListener("submit", (e) => { e.preventDefault(); saveModelKey("hf", "hfKey"); });

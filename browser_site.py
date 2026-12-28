@@ -99,6 +99,11 @@ VIEW_SAY = "이 판에서는 누르지 않습니다(보기 전용). 어디를 �
 HAND_ONLY = {"browser_click", "browser_type", "browser_select"} | POINT_FNS
 INTENT_RX = re.compile(r"(하겠습니다|할게요|볼게요|보겠습니다|누르겠습니다|눌러\s*보겠|찾아보겠|확인하겠|열어\s*보겠|이어서\s*진행)[.!…\s]*$")
 WIDE_DROP = {"comfy_setup", "comfy_edit"}      # 크롬 손이 도는 답에서는 설명이 긴 그림 준비 도구를 잠깐 빼 화면 글 자리를 만든다
+HUMAN_SAY = "크롬 창에 사람인지 확인하는 화면이 떴습니다. 화면 가운데의 확인 칸을 한 번만 눌러 주시면 이어서 하겠습니다. 맨 위 줄의 「취소」 를 누르시면 일이 잠시 멈춥니다."
+HUMAN_DONE = "확인해 주셔서 이어서 했습니다."
+HUMAN_CUT = "크롬 위쪽 줄의 「취소」 를 누르셔서 잠시 손을 뗐습니다. 확인 칸을 누르신 뒤 여기에 「눌렀어」 라고 말씀해 주시면 같은 탭에서 이어서 하겠습니다."
+HUMAN_LATE = "사람인지 확인하는 화면이 아직 그대로입니다. 확인 칸을 누르신 뒤 여기에 「눌렀어」 라고 말씀해 주시면 이어서 하겠습니다."
+HUMAN_WAIT = 600         # 이만큼 기다린다(초). 그 뒤에는 한 줄 말씀드리고 멈춤
 WAIT_LINE = "승인 기다리는 중 · 앞에 뜬 카드를 눌러 주시면 이어서 합니다"
 WAIT_SAY = ("앞에서 띄운 확인 카드(번호 {})가 본부장님 ✅ 를 기다리고 있습니다. 새 카드도 새 창도 띄우지 않았습니다. "
             "앞에서 한 말을 되풀이하지 말고, 그 카드를 봐 주시면 된다고 한 줄로만 말씀드리세요.")
@@ -586,6 +591,67 @@ class BrowserGate:
         r = self._step(cid, fn, a, stop, goal, ok)
         if fn in TYPE_FNS and "text" in a and isinstance(r.get("args"), dict):
             r["args"] = dict(r["args"], text=self.redact(a["text"]) if len(a["text"]) >= 4 or a["text"].isalpha() else self.rules.MASK)
+        return r
+
+    def wait_human(self, cid: int, r: dict, stop, tell) -> dict:
+        """결정 54: 「사람인지 확인」 화면이면 한 줄 알리고 기다렸다가, 본부장님이 누르시면 멈춘 자리의 새 화면을 돌려준다(두뇌는 하던 일을 그대로 잇는다).
+        구글이 막은 것이면 기다리는 동안 앱의 웹 검색으로 같은 말을 먼저 찾아 함께 넘긴다. 확인을 대신 풀지 않는다."""
+        sc = r.get("sc") or {}
+        if r.get("kind") != "result" or not sc.get("human"):
+            return r
+        found, before = [], self.doing.get(cid)
+        self.doing[cid] = f"{LABEL} · 한 번만 눌러 주시면 이어서 합니다"
+        tell(HUMAN_SAY)
+        if sc.get("human_q") and self.app.hub.enabled("web_search"):
+            def look():
+                try:
+                    x = self.app.hub.builtin_client("web_search").call("web_search", {"query": sc["human_q"]}, 40.0, stop)
+                    t = "\n".join(str(y.get("text") or "") for y in x.get("content") or [] if isinstance(y, dict)).strip()
+                    if t and not x.get("isError"):
+                        found.append(t[:3000])
+                        tell("기다리시는 동안 같은 말을 웹 검색으로 먼저 찾아 두었습니다.")
+                except Exception:  # noqa — 못 찾아도 기다리기는 계속
+                    pass
+            threading.Thread(target=look, name="human-search", daemon=True).start()
+        cut = False
+        end, clear, fails, done = time.time() + HUMAN_WAIT, 0, 0, False
+        while time.time() < end and not (stop is not None and stop.wait(1.2) or stop is None and time.sleep(1.2)):
+            self.doing[cid] = f"{LABEL} · 한 번만 눌러 주시면 이어서 합니다"
+            h = self.call("_human", {}, stop)
+            s = h.get("sc") or {}
+            if s.get("gone"):
+                cut = bool(self.app.link and self.app.link.cut)
+                break
+            fails = 0 if h["ok"] else fails + 1
+            clear = clear + 1 if h["ok"] and s.get("human") is False else 0
+            if fails >= 5:
+                break
+            if clear < 2:                                  # 넘어가는 순간을 풀린 것으로 보지 않게 두 번 이어서
+                continue
+            n = self.call("browser_look", {}, stop)
+            if (n.get("sc") or {}).get("human"):           # 하나 풀고 또 나옴
+                clear = 0
+                continue
+            done = True
+            tell(HUMAN_DONE, HUMAN_SAY)
+            self.saw(cid, n.get("sc") or {})
+            r = dict(r, ok=n["ok"], sc=n.get("sc") or {}, chip=self.chip("browser_look", n),
+                     text="본부장님이 확인을 눌러 주셨습니다. 멈춘 자리부터 하던 일을 스스로 이어서 끝까지 하세요.\n" + n["text"])
+            break
+        if before is None:
+            self.doing.pop(cid, None)
+        else:
+            self.doing[cid] = before
+        if stop is not None and stop.is_set():
+            return dict(r, aborted=True)
+        if cut:
+            tell(HUMAN_CUT, HUMAN_SAY)
+            r = dict(r, text="본부장님이 크롬 위쪽 줄의 「취소」 를 누르셔서 잠시 손을 뗐습니다. 크롬 도구를 더 부르지 말고 한 줄로 기다린다고만 말씀드리세요. 말씀하시면 browser_look 으로 같은 탭에서 이어 갑니다.")
+        elif not done:
+            tell(HUMAN_LATE, HUMAN_SAY)
+            r = dict(r, text="사람인지 확인하는 화면이 아직 그대로입니다. 본부장님께 「크롬 창에서 한 번만 눌러 주시고 여기에 『눌렀어』 라고 말씀해 주세요. 이어서 하겠습니다」 한 줄만 말씀드리고 기다리세요.\n" + r["text"])
+        if found:
+            r["text"] += "\n\n[기다리는 동안 앱이 웹 검색으로 먼저 찾은 것 — 크롬에서 못 열었어도 이것으로 먼저 답할 수 있다]\n" + found[0]
         return r
 
     def _step(self, cid: int, fn: str, a: dict, stop, goal: str, ok: bool = False) -> dict:
@@ -1665,6 +1731,7 @@ class BrowserGate:
                         return lp.block(t, "browser_steps", None)
                     steps += 1
                     r = self.step(cid, fn, a, ev, t["goal"])
+                    r = self.wait_human(cid, r, ev, lambda s, old="": (run.update(steps=[x for x in run["steps"] if not (old and x.get("text") == old)]), self.show(run, cid, {"type": "notice", "text": s})))
                     if gone() and r["kind"] != "card":
                         return
                     tc[i]["function"]["arguments"] = r["args"]
