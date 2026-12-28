@@ -709,8 +709,13 @@ class SelfFix:
         """처음 켰을 때의 앱을 바탕으로 적어 둔다(다음 새 판에서 사용자가 고친 줄을 가려내려고)."""
         try:
             with self.lock:
-                if up.base_now(self.dir, sr.history(self.data))[1] is None:
-                    names = [r for r in sr.app_files(self.app_dir, self.config(), self.skip()) if r.split("/")[0].lower() not in up.NOT_DIR]
+                if not up._bases(self.dir):
+                    mine = {}                    # 이미 앱 안에서 고치신 채로 남아 있는 파일은 바탕에 적지 않는다(새 판이 덮기 전에 여쭙게)
+                    for e in sr.history(self.data):
+                        if e.get("kind") == "fix" and e.get("status") == "applied":
+                            mine.update(e.get("after") or {f: "" for f in e.get("files") or []})
+                    names = [r for r in sr.app_files(self.app_dir, self.config(), self.skip()) if r.split("/")[0].lower() not in up.NOT_DIR
+                             and not (r in mine and mine[r] in ("", sr.sha(os.path.join(self.app_dir, *r.split("/")))))]
                     up.base_add(self.dir, up.read_all(self.app_dir, names), 0)
         except Exception as e:  # noqa — 못 적어도 앱은 켜진다
             self.app.log("self_base_error", err=type(e).__name__)
@@ -749,8 +754,8 @@ class SelfFix:
             self._check(stop)
             steps.start("지금 앱과 맞춰 보기")
             cur = up.read_all(self.app_dir, sr.app_files(self.app_dir, self.config(), self.skip()))
-            old_commit, base = up.base_now(self.dir, sr.history(self.data))
-            got = up.plan(cur if base is None else base, cur, new, how)
+            old_commit, base, base_n = up.base_now(self.dir, sr.history(self.data))
+            got = up.plan(base or {}, cur, new, how)      # 바탕을 못 읽으면 다른 파일은 모두 여쭙는다(고치신 것을 말없이 덮지 않게)
             if got["clash"]:
                 n = sum(k for _r, k in got["clash"])
                 raise up.Stop(f"직접 고치신 곳과 새 판이 같은 자리를 바꿨습니다({n}곳)", "새 판의 것을 쓰시려면 「새 판으로 덮어」, 고치신 것을 남기시려면 「내 것 남기고 깔아」 라고 말씀해 주세요", " · ".join(f"{r} {k}곳" for r, k in got["clash"][:8]))
@@ -764,7 +769,7 @@ class SelfFix:
         steps.ok(note)
         if not files:
             if commit != old_commit or base is None:
-                up.base_add(self.dir, new, 0, commit)
+                up.base_add(self.dir, new, base_n, commit)      # 앞 판의 번호로: 그 판을 되돌리면 이 바탕도 함께 빠진다
             return "이미 새 판입니다. 바꿀 것이 없습니다.", {"self": {}}
         self._check(stop)
         steps.start("대화 보관")

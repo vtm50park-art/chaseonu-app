@@ -18,6 +18,8 @@ import shutil
 import stat
 import urllib.request
 import zipfile
+import zlib
+from http.client import HTTPException
 
 REPO, BRANCH = "vtm50park-art/chaseonu-app", "main"
 REPO_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.-]{1,100}")
@@ -27,9 +29,9 @@ NOT_DIR = {"data", "tests", "skills", ".git", ".github", "__pycache__"}
 KEEP_BASE = 4
 
 _NAME = r"(?:차선우\s*[야아]?\s*,?\s*)?"
-_NEW = r"(?:앱\s*)?(?:새|최신)\s*(?:판|버전|버젼)"
-_DO = r"(?:깔|설치\s*해|업데이트\s*해|업뎃\s*해)(?:아|라|줘|주세요|아\s*줘|아\s*주세요|아라)?"
-SAY_RX = re.compile(rf"\s*{_NAME}(?:깃\s*허브에서\s*)?(?:{_NEW}\s*(?:을|를|으로|로)?\s*(?:(?:내려\s*)?받아(?:서)?\s*)?(?:좀\s*)?{_DO}|앱\s*(?:을|를)?\s*(?:좀\s*)?업데이트\s*해(?:\s*줘|\s*주세요|라)?)\s*[.!~]*\s*")
+_DO = r"(?:깔|설치\s*해|업데이트\s*해|업뎃\s*해)(?:아라|아|라)?(?:\s*(?:줘요|줘라|줘|주세요|줄래요?|봐요?))?"
+# 「새 판 …」 과 「앱 …」 만. 「최신 버전 깔아 줘」 처럼 다른 프로그램 이야기일 수 있는 말은 두뇌가 앞뒤를 보고 정한다
+SAY_RX = re.compile(rf"\s*{_NAME}(?:깃\s*허브에서\s*)?(?:(?:앱\s*)?새\s*판|앱\s*(?:새|최신)\s*(?:버전|버젼)|앱)\s*(?:을|를|으로|로)?\s*(?:(?:내려\s*)?받아(?:서)?\s*)?(?:좀\s*)?{_DO}\s*[.!~]*\s*")
 THEIRS_RX = re.compile(rf"\s*{_NAME}새\s*판\s*으로\s*덮어(?:\s*줘|\s*주세요|라)?\s*[.!~]*\s*")
 MINE_RX = re.compile(rf"\s*{_NAME}내\s*(?:것|거|껀|건)\s*(?:은|는|을)?\s*남기고\s*깔아(?:\s*줘|\s*주세요|라)?\s*[.!~]*\s*")
 
@@ -57,7 +59,7 @@ def fetch(repo, opener=None) -> bytes:
     try:
         with (opener or urllib.request.urlopen)(urllib.request.Request(url, headers={"User-Agent": "app-update"}), timeout=60) as r:
             raw = r.read(MAX_ZIP + 1)
-    except OSError as e:
+    except (OSError, HTTPException) as e:
         raise Stop("깃허브에서 새 판을 받지 못했습니다", raw=f"{type(e).__name__} {getattr(e, 'code', '')}".strip())
     if len(raw) > MAX_ZIP:
         raise Stop("새 판이 너무 커서 받지 않았습니다")
@@ -83,7 +85,7 @@ def unpack(raw: bytes) -> tuple:
             if i.file_size > MAX_ONE or total > MAX_ALL:
                 raise Stop("새 판이 너무 커서 받지 않았습니다")
             out[rel] = z.read(i)
-    except (zipfile.BadZipFile, EOFError, NotImplementedError, RuntimeError) as e:
+    except (zipfile.BadZipFile, EOFError, NotImplementedError, RuntimeError, zlib.error) as e:
         raise Stop("받은 새 판이 깨져 있습니다", raw=type(e).__name__)
     if not {"server.py", "self_restart.py", "self_test.py", "start.ps1", "static/app.js"} <= set(out):
         raise Stop("받은 것이 차선우 앱이 아닙니다", "저장소 main 에 앱 코드가 그대로 있는지 봐 주세요")
@@ -124,16 +126,18 @@ def base_add(self_dir, files: dict, n: int, commit=""):
 
 
 def base_now(self_dir, history) -> tuple:
-    """(커밋, {파일: 내용}) — 되돌려진 판은 건너뛴다. 없으면 ("", None)."""
+    """(커밋, {파일: 내용}, 그 판을 깐 고침 번호) — 되돌려진 판은 건너뛴다. 못 읽으면 ("", None, 번호)."""
     state = {e.get("n"): e.get("status") for e in history}
     for e in reversed(_bases(self_dir)):
         if e.get("n") and state.get(e["n"], "applied") != "applied":
             continue
         d = os.path.join(self_dir, "base", e["dir"])
-        got = read_all(d)
-        if got and len(got) == e.get("files"):
-            return e.get("commit") or "", got
-    return "", None
+        try:
+            got = read_all(d)
+        except OSError:
+            got = {}
+        return (e.get("commit") or "", got, e.get("n") or 0) if got and len(got) == e.get("files") else ("", None, e.get("n") or 0)
+    return "", None, 0
 
 
 def read_all(d, names=None) -> dict:
@@ -149,6 +153,11 @@ def read_all(d, names=None) -> dict:
 # ---------------------------------------------------------------- 합치기
 def _lf(b: bytes) -> bytes:
     return b if b"\0" in b[:8000] else b.replace(b"\r\n", b"\n")
+
+
+def _like(c, n: bytes) -> bytes:
+    """줄바꿈 꼴은 지금 앱의 것 그대로."""
+    return _lf(n).replace(b"\n", b"\r\n") if c and b"\0" not in n[:8000] and b"\0" not in c[:8000] and b"\r\n" in c else n
 
 
 def merge3(base: list, mine: list, new: list) -> tuple:
@@ -192,7 +201,7 @@ def plan(base: dict, cur: dict, new: dict, how="") -> dict:
             kept.append(r)
             continue
         if c is None and b is None or c is not None and b is not None and _lf(c) == _lf(b):
-            files[r] = (c, n)
+            files[r] = (c, _like(c, n))
             continue
         text = c is not None and b is not None and not any(b"\0" in x[:8000] for x in (b, c, n))
         parts, bad = merge3(*[_lf(x).splitlines(keepends=True) for x in (b, c, n)]) if text else ([], [(0, 0)])
@@ -206,8 +215,7 @@ def plan(base: dict, cur: dict, new: dict, how="") -> dict:
                 kept.append(r)
             continue
         got = b"".join(x for p in parts for x in ((p[1] if how == "theirs" else p[0]) if isinstance(p, tuple) else p))
-        if b"\r\n" in c:                                     # 줄바꿈 꼴은 지금 앱의 것 그대로
-            got = got.replace(b"\n", b"\r\n")
+        got = _like(c, got)
         if got != c:
             files[r] = (c, got)
             merged.append(r)
@@ -241,15 +249,26 @@ def _defs(src: bytes, names) -> dict:
 
 
 def _uses(src: bytes) -> dict:
-    import tokenize
-    n = {}
-    try:
-        code = [t.string for t in tokenize.tokenize(io.BytesIO(src).readline) if t.type not in (tokenize.COMMENT, tokenize.STRING, tokenize.NL, tokenize.NEWLINE)]
-    except (tokenize.TokenError, SyntaxError):
-        return n
-    for m in GUARD_RX.findall(re.sub(r"\s*([.(])\s*", r"\1", " ".join(code))):
-        n[m] = n.get(m, 0) + 1
-    return n
+    """그 이름을 쓰는 문장들 — 문장 통째(if 면 조건과 그 아래까지)와, 그 문장을 둘러싼 함수 이름·조건."""
+    out = {}
+
+    def own(x):
+        """문장의 제 부분(아래 딸린 문장은 뺌)."""
+        return " ".join(ast.unparse(v) for _f, v in ast.iter_fields(x) for v in (v if isinstance(v, list) else [v]) if isinstance(v, (ast.expr, ast.withitem, ast.keyword)))
+
+    def go(x, around):
+        for c in ast.iter_child_nodes(x):
+            if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                go(c, around + (c.name,))
+            elif isinstance(c, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+                deep = any(isinstance(v, list) and v and isinstance(v[0], (ast.stmt, ast.ExceptHandler, ast.match_case)) for _f, v in ast.iter_fields(c))
+                text = own(c) if deep else ast.unparse(c)
+                if GUARD_RX.search(text):
+                    k = (around, ast.dump(c))
+                    out[k] = out.get(k, 0) + 1
+                go(c, around + ((own(c),) if isinstance(c, (ast.If, ast.While)) else ()))
+    go(ast.parse(src), ())
+    return out
 
 
 def guard(old: dict, new: dict) -> str:
