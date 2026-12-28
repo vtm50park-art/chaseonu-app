@@ -588,11 +588,11 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         return json.loads(raw.decode("utf-8") or "{}").get(cls) if st == 200 else None
 
     def cannot(e, key, why, need=(), node=""):
-        """고르신 모델로 못 그린다 — 다른 모델로 그리지 않고 까닭과 필요한 파일을 먼저 돌려준다(결정 56)."""
+        """고르신 모델로 못 그렸다는 말(까닭 · 필요한 파일). 다른 모델로도 못 그렸을 때만 이 말로 끝낸다 — 그릴 수 있으면 그려 드린다."""
         name = e["label"] if e else model_slot.stem(key)
         rows = [model_slot.part_row(k) for k in need]
         more = " 받을 파일: " + ", ".join(f"{x['file']}({x['size'] / 1024 ** 3:.1f}GB)" for x in rows) + "." if rows else ""
-        raise base.ToolError(f"고르신 「{lora_info.label(name)}」 모델로는 지금 그릴 수 없어 그리지 않았습니다. 다른 모델로 바꿔 그리지도 않았습니다. 까닭: {why}.{more} 그렸다고 말하지 않는다. "
+        return base.ToolError(f"고르신 「{lora_info.label(name)}」 모델로는 지금 그릴 수 없어 그리지 못했습니다. 까닭: {why}.{more} 그렸다고 말하지 않는다. "
                              "까닭과 「받기」 · 「다른 모델로 그리기」 단추는 앱이 화면에 이미 적는다. 이 그림 이야기를 또 하지 않는다. comfy_image 를 다시 부르지 말고, 다른 부탁이 있었으면 그것만 답하고 끝낸다.",
                              "고르신 모델로 그리지 못함", {"slot_no": {"kind": "image", "key": e["key"] if e else str(key), "label": name, "why": why, "need": rows, "node": node}})
 
@@ -739,36 +739,73 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             fs = face_lottery.draw(face_lottery.strip_banned(raw_prompt), count) if person else [None] * count
             return {"text": "보낼 글", "structured": {"prompts": [build_prompt(prompt, args.get("subject"), face_line(f, raw_prompt, prompt, args.get("_say"), nth0 + i, keep_of(args)), str(args.get("_say") or ""), nth0 + i, keep_of(args))[0] for i, f in enumerate(fs)],
                                                    "ratio": shape_for(args, prompt, person, count)}}
-        # 결정 56: 고르신 모델이 있으면 그것으로만 그린다. 못 그리면 까닭과 필요한 파일을 먼저 말하고, 다른 모델은 사용자이 고르신 뒤에(「다른 모델로 그리기」 — 앱이 _pick 을 떼고 _drop 을 넣는다)
+        # 고르신 모델 → 못 그리면 멈추지 않고 앞에 쓰던 모델 → 「알아서」. 무엇으로 왜 그렸는지 그림 아래 한 줄로 적는다. 「다른 모델로 그리지 마」 라고 하셨을 때(_only)만 까닭을 말하고 끝낸다
         say, lost, key = str(args.get("_say") or ""), [], args.get("_pick")
-        e = model_slot.find(slots(), key) if key and not args.get("_ckpt") else ""
+        e, held = model_slot.find(slots(), key) if key and not args.get("_ckpt") else "", None
         try:
             if key and e is None:
                 marked = any(child_mark.marked(key) or os.path.basename(str(key)) in [os.path.basename(x.replace("\\", "/")) for x in shelf._model_list(d)] for d in model_slot.DIRS)
                 raise model_slot.Need(child_mark.SAY.rstrip(".") if marked else "폴더에 그 파일이 없습니다")
         except model_slot.Need as x:
-            cannot(None, key, str(x), x.lack, x.node)
+            held = cannot(None, key, str(x), x.lack, x.node)
         if key and args.get("_ckpt"):      # 나란히 보기: 견줄 모델은 _ckpt 가 정한다. 고르신 것의 흐름을 쓸 수 있으면 그 흐름에 끼운다
             e = model_slot.find(slots(), key)
             if e is not None and e["ready"]:
                 return paint(args, *slot_flow(e), e, prompt, raw_prompt, final, count, person, far, lost=lost)
-        elif key:
+        elif key and held is None:
             try:
                 wf, flow, picked = slot_flow(e)
                 no = model_slot.refused(wf, node_info)
                 if no:
                     raise no
             except model_slot.Need as x:
-                cannot(e, key, str(x), x.lack, x.node)
+                held = cannot(e, key, str(x), x.lack, x.node)
             except (OSError, ValueError, http.client.HTTPException):
                 pass                                   # 엔진이 대답하지 않는다 — 아래에서 앞 판과 같은 말로
             try:
-                return paint(args, wf, flow, picked, e, prompt, raw_prompt, final, count, person, far, lost=lost)
+                if held is None:
+                    return paint(args, wf, flow, picked, e, prompt, raw_prompt, final, count, person, far, lost=lost)
             except base.ToolError as x:
                 if x.summary not in ("ComfyUI 거절", "그림 실패"):      # 연결·시간·아동 표시는 모델 탓이 아니다
                     raise
-                cannot(e, key, "그림 엔진이 이 모델을 돌리지 못했습니다" + ("(엔진이 흐름을 받지 않음)" if x.summary == "ComfyUI 거절" else "(그리다가 실패)"))
+                held = cannot(e, key, "그림 엔진이 이 모델을 돌리지 못했습니다" + ("(엔진이 흐름을 받지 않음)" if x.summary == "ComfyUI 거절" else "(그리다가 실패)"))
+        if held is not None:
+            if args.get("_only"):
+                raise held
+            return instead(held, args, key, prompt, raw_prompt, final, count, person, far, say, lost)
         drop = [str(x) for x in args.get("_drop") or []]
+        return by_itself(args, prompt, raw_prompt, final, count, person, far, say, lost, drop)
+
+    def instead(held, args, key, prompt, raw_prompt, final, count, person, far, say, lost):
+        """고르신 모델이 안 될 때: 앞에 쓰던 모델 → 「알아서」. 다 안 되면 고르신 모델이 안 된 까닭으로 끝낸다."""
+        no = held.extra["slot_no"]
+        args, drop, r = dict(args, _was=[no["label"], no["why"]]), [no["label"]], None
+        p = model_slot.find(slots(), args["_prev"]) if args.get("_prev") and args["_prev"] != key else None
+        if p is not None:
+            try:
+                wf, flow, picked = slot_flow(p)
+                if not model_slot.refused(wf, node_info):
+                    r = paint(args, wf, flow, picked, p, prompt, raw_prompt, final, count, person, far, lost=lost)
+            except model_slot.Need:
+                pass
+            except base.ToolError as x:
+                if x.summary not in ("ComfyUI 거절", "그림 실패"):
+                    raise
+            if r is None:
+                drop.append(p["label"])
+        if r is None:
+            try:
+                r = by_itself(args, prompt, raw_prompt, final, count, person, far, say, lost, drop)
+            except model_slot.Need:
+                raise held
+            except base.ToolError as x:
+                if x.summary not in ("ComfyUI 거절", "그림 실패", "워크플로 없음", "그림 모델 없음", "그릴 수 있는 다른 모델이 없음"):
+                    raise
+                raise held
+        r["structured"]["slot_was"] = no
+        return r
+
+    def by_itself(args, prompt, raw_prompt, final, count, person, far, say, lost, drop):
         wf, flow, picked = auto_flow(say, raw_prompt, person, args.get("_photo") is True, lost, drop)
         if drop and model_slot.stem(image_flow.model_name(wf)).lower() in [x.lower() for x in drop]:
             raise base.ToolError("폴더에 그릴 수 있는 다른 그림 모델이 없어 그리지 않았습니다. 그렸다고 말하지 말고 그대로 한 줄로 말씀드린다.", "그릴 수 있는 다른 모델이 없음")
@@ -859,6 +896,9 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         used = model_slot.stem(image_flow.model_name(wf))
         for nm_ in [str(x) for x in args.get("_drop") or []][:1]:
             notes.insert(0, (f"「{lora_info.label(nm_)}」 대신 이번 그림만 「{lora_info.label(used)}」 모델로 그렸습니다. 고르신 모델 칸은 그대로 두었습니다.", nm_ if lora_info.full(nm_) else ""))
+        if args.get("_was"):
+            nm_, why_ = args["_was"]
+            notes.insert(0, (f"고르신 「{lora_info.label(nm_)}」 모델이 되지 않아 「{lora_info.label(used)}」 모델로 그렸습니다. 까닭: {why_}. 고르신 모델 칸은 그대로 두었습니다.", nm_ if lora_info.full(nm_) else ""))
         told = ""
         if slot is None and not args.get("_ckpt"):
             gone = next((x for x in lost if x.lower() != used.lower()), "")

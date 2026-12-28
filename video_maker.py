@@ -396,7 +396,9 @@ class VideoMaker:
             out["why"] = "영상 도구가 대답하지 않았어요. 다시 눌러 주세요."
             return out
         notes += p.get("notes") or []
-        if p.get("slot_no"):      # 결정 56: 고르신 모델로 못 뽑으면 다른 모델로 바꾸지 않고 여쭌다
+        if p.get("slot_was"):
+            app.slots.fell("video", p)      # 칸 옆에 까닭을 남기고, 다른 모델로 이어서 뽑는다
+        if p.get("slot_no"):      # 「다른 모델로 뽑지 마」 라고 하셨을 때만 멈추고 까닭을 말한다
             out["slot_no"], out["why"] = p["slot_no"], f"고르신 모델로 뽑을 수 없습니다. {p['slot_no'].get('why')}"
             out["msg"] = f"고르신 영상 모델로는 지금 뽑을 수 없어 시작하지 않았습니다. 까닭: {p['slot_no'].get('why')}. 다른 모델로 바꾸지도 않았습니다. 까닭과 단추는 앱이 화면에 이미 적는다. 같은 이야기를 또 하지 말고, 다른 부탁이 있었으면 그것만 답하고 끝낸다."
             app.slots.fell("video", p)
@@ -621,7 +623,7 @@ class VideoMaker:
             call["_image"] = self.real_image(row["conv_id"], args["image"]) or "?"
         if args.get("video"):
             call["_meta"] = args.get("meta") or {}
-        call.update({"_" + k: args[k] for k in ("pick", "prev", "drop") if args.get(k)})
+        call.update({"_" + k: args[k] for k in ("pick", "prev", "drop", "only") if args.get(k)})
         if job:
             call["_job"] = job
             self.jobs.add(row["id"])

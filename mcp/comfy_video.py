@@ -201,7 +201,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         return ""
 
     def slot_no(args, e, why) -> dict:
-        """고르신 모델로 못 뽑는다 — 다른 모델로 바꿔 뽑지 않고 돌려줄 까닭(결정 56)."""
+        """고르신 모델로 못 뽑는 까닭. 멈추지 않고 다른 모델로 뽑고 까닭을 적는다 — 「다른 모델로 뽑지 마」 라고 하셨을 때(_only)만 멈춘다."""
         return {"kind": "video", "key": args["_pick"], "label": e["label"] if e else model_slot.stem(args["_pick"]), "why": why, "need": [], "node": ""}
 
     def with_swap(files, miss, swap) -> tuple:
@@ -230,8 +230,11 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         image = bool(args.get("_image"))
         q = vf.pick_quality(text, args.get("quality"))
         mine, no = pick_of(args)
-        if no:
-            return {"jobs": [], "missing": [], "notes": [], "need_image": False, "finish": finish, "slot_no": slot_no(args, model_slot.find(slots(), args["_pick"]), no)}
+        was = slot_no(args, model_slot.find(slots(), args["_pick"]), no) if no else None
+        if no and not args.get("_only"):
+            notes.append(f"고르신 「{was['label'][:40]}」 영상 모델을 쓰지 못해 다른 모델로 뽑습니다. 까닭: {no}.")
+        elif no:
+            return {"jobs": [], "missing": [], "notes": [], "need_image": False, "finish": finish, "slot_no": was}
         for s_ in ("best", "fast"):           # 고르신 것(또는 폴더에 있는 다른 것)이 채우는 자리는 모자란 것이 아니다
             alt = mine if mine and mine["set"] == s_ else other(s_) if seen and lack[s_] else None
             if alt:
@@ -265,7 +268,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         miss = [s for s in ("best", "fast") if any(vf.MODES[j["mode"]]["set"] == s for j in jobs) and lack[s]]
         if finish and lack["finish"]:
             miss.append("finish")
-        return {"jobs": jobs, "missing": miss, "notes": list(dict.fromkeys(notes)), "need_image": need_image, "finish": finish and not lack["finish"]}
+        return {"jobs": jobs, "missing": miss, "notes": list(dict.fromkeys(notes)), "need_image": need_image, "finish": finish and not lack["finish"], **({"slot_was": was} if was else {})}
 
     # ---------- ComfyUI 와 이야기 ----------
     def ask(method, path, body=None):
@@ -562,10 +565,10 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
                         raise base.ToolError("견줄 모델 파일이 그림 엔진 폴더에 없습니다.", "모델 없음")
                     files[m["key"]] = hit
                     miss = [x for x in miss if x["key"] != m["key"]]
-        slot, no, plain_files, plain_miss = None, "", dict(files), list(miss)
+        slot, was, no, plain_files, plain_miss = None, None, "", dict(files), list(miss)
         if args.get("_pick") and not old:                    # 결정 46: 고르신 영상 모델
             slot, no = pick_of(args)
-            if no:
+            if no and args.get("_only"):
                 raise base.ToolError(f"고르신 영상 모델로 뽑을 수 없어 뽑지 않았습니다. 까닭: {no}. 다른 모델로 바꿔 뽑지 않았습니다.", "고르신 모델로 뽑지 못함", {"slot_no": slot_no(args, model_slot.find(slots(), args["_pick"]), no)})
             slot = slot if slot and slot["set"] == c["set"] else None
         drop = [str(x) for x in args.get("_drop") or []]
@@ -614,19 +617,27 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
             mine["with"] = (old or {}).get("with") or (slot["label"] if slot else made_of(files))
             try:
                 r = watch({} if old else wf, info["save"], ctx, old=old, fast=mode == "fast", part="make", **mine)
-            except base.ToolError as e:                      # 고르신 모델을 엔진이 못 돌림 → 까닭만 말한다(결정 56). 앱이 알아서 고른 것이면 정해 둔 모델로
-                if args.get("_pick") and slot and not old and e.summary in ("까닭을 모름", "그림 엔진이 옛 판") and not ctx.cancelled.is_set():
+            except base.ToolError as e:                      # 고르신 모델을 엔진이 못 돌림 → 까닭 한 줄과 함께 앞 모델로(「다른 모델로 뽑지 마」 라고 하셨을 때만 까닭만 말한다)
+                if args.get("_only") and args.get("_pick") and slot and not old and e.summary in ("까닭을 모름", "그림 엔진이 옛 판") and not ctx.cancelled.is_set():
                     e.extra["slot_no"] = slot_no(args, slot, "그림 엔진이 이 모델을 돌리지 못했습니다")
                     said = re.sub("「(?:빠른 시험용으로|다시) 해 줘」 라고 말씀해 주세요[.]", "", str(e)).strip()
                     raise base.ToolError(f"고르신 「{slot['label'][:40]}」 영상 모델로 뽑지 못했습니다. {said} 다른 모델로 바꿔 뽑지 않았습니다. 「다른 모델로 뽑아 줘」 라고 하시면 다른 모델로 뽑습니다.", e.summary, e.extra)
-                if args.get("_pick") and slot:
+                if args.get("_only") and args.get("_pick") and slot:
                     raise
                 if old or not slot or e.summary not in ("까닭을 모름", "그래픽카드 메모리 부족", "그림 엔진이 옛 판") or ctx.cancelled.is_set():
                     if old and mine["slot"] and e.summary in ("까닭을 모름", "그래픽카드 메모리 부족", "그림 엔진이 옛 판"):
                         e.extra["slot_no"] = slot_no(dict(args, _pick=mine["slot"]), None, "그림 엔진이 이 모델을 돌리지 못했습니다")      # 이어 보던 것이 실패 — 칸 옆에 까닭을 남긴다
                     raise
                 failed = slot["key"]
-                files, miss = plain_files, plain_miss
+                nxt = model_slot.find(slots(), args.get("_prev")) if args.get("_prev") else None
+                nxt = nxt if nxt and nxt["ready"] and nxt["set"] == c["set"] and nxt["key"] != slot["key"] and not joined(nxt) else None
+                if plain_miss and not nxt:
+                    nxt = other(c["set"], (slot["key"], slot["label"]))
+                files, miss = with_swap(plain_files, plain_miss, nxt["swap"]) if nxt else (plain_files, plain_miss)
+                if args.get("_pick"):
+                    was = slot_no(args, slot, "그림 엔진이 이 모델을 돌리지 못했습니다" if e.summary == "까닭을 모름" else e.summary)
+                    if miss:
+                        e.extra["slot_no"] = was
                 if miss:
                     raise
                 wf, info = vf.build(mode, files, prompt, ratio, sec, seed, up_name)
@@ -635,8 +646,8 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
                     extra = []
                     on, off, more_ = shelf.hang_loras(wf, wants, args.get("lora_force") is True, "LTX" if mode == "best" else "Wan", (), "영상", put)
                     notes = [n for n, _full in more_] + extra
-                mine.update(info=info, on=on, **{"with": made_of(files)})
-                notes.insert(0, f"「{slot['label'][:40]}」 영상 모델이 되지 않아 「{mine['with'][:40]}」 모델로 뽑았습니다. 까닭: {'그림 엔진이 이 모델을 돌리지 못했습니다' if e.summary == '까닭을 모름' else e.summary}.")
+                mine.update(info=info, on=on, slot="", **{"with": nxt["label"] if nxt else made_of(files)})
+                notes.insert(0, f"{'고르신 ' if args.get('_pick') else ''}「{slot['label'][:40]}」 영상 모델이 되지 않아 「{mine['with'][:40]}」 모델로 뽑았습니다. 까닭: {'그림 엔진이 이 모델을 돌리지 못했습니다' if e.summary == '까닭을 모름' else e.summary}.")
                 mine["notes"] = list(notes)
                 r = watch(wf, info["save"], ctx, fast=mode == "fast", part="make", **mine)
             old = None
@@ -661,7 +672,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         lo = (" · LoRA " + ", ".join(o["name"] for o in on)) if on else ""
         return {"text": f"{line} · {what}{lo}\n영상 폴더에 저장했습니다(파일 {vids[0]['name']}). 화면에 바로 볼 수 있게 붙어 있습니다." + ("\n" + "\n".join(notes) if notes else ""),
                 "structured": {"summary": line, "plain": f"{line} · {what}{lo}", "videos": vids, "notes": notes, "loras": on, "loras_off": off, "took": round(took, 1), "seed": seed,
-                               "mode": mode, "made_with": mine["with"], "slot_failed": failed, "ratio": ratio, "frames": info["frames"], "steps": info["steps"], "files_used": files}}
+                               "mode": mode, "made_with": mine["with"], "slot_failed": failed, "slot_was": was, "ratio": ratio, "frames": info["frames"], "steps": info["steps"], "files_used": files}}
 
     return {"comfy_video": comfy_video}
 
