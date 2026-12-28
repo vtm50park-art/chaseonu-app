@@ -293,8 +293,21 @@ def discover(mcp_url: str, timeout: float = 20.0, log=_nolog, name: str = "") ->
             "as_meta": as_meta}
 
 
+# 앱 소개 글(Client ID Metadata Document): 자동 등록 대신 이 주소를 앱 이름표로 쓰는 곳(ElevenLabs)이 있다. 저장소의 client.json 과 같은 글
+CLIENT_DOC = "https://cdn.jsdelivr.net/gh/vtm50park-art/chaseonu-app@main/client.json"
+
+
+def client_doc(as_meta: dict, redirect_uri: str) -> dict | None:
+    ok = as_meta.get("client_id_metadata_document_supported") is True and re.fullmatch(r"http://127\.0\.0\.1:8091/api/connectors/(kling|topview|elevenlabs|dropshot)/callback", redirect_uri)
+    return {"client_id": CLIENT_DOC, "client_secret": None} if ok else None
+
+
 def register_client(as_meta: dict, redirect_uri: str, timeout=20.0, log=_nolog, name="") -> dict:
     ep = as_meta.get("registration_endpoint")
+    doc = client_doc(as_meta, redirect_uri)
+    if not ep and doc:
+        log("oauth_step", connector=name, step="client_doc")
+        return doc
     if not ep:
         raise OAuthError("이 서비스는 앱 자동 등록을 받지 않습니다 — 차선책(열쇠 방식)이 필요합니다", "no_registration")
     body = {"client_name": "차선우 (VTM 본부장 PC)", "redirect_uris": [redirect_uri],
@@ -304,6 +317,8 @@ def register_client(as_meta: dict, redirect_uri: str, timeout=20.0, log=_nolog, 
                                {"Content-Type": "application/json", "Accept": "application/json"}, timeout)
     log("oauth_step", connector=name, step="register", status=st)
     reg = _json(data)
+    if (st not in (200, 201) or not reg.get("client_id")) and doc:
+        return doc
     if st not in (200, 201) or not reg.get("client_id"):
         raise OAuthError("앱 등록이 거절됐습니다(되돌아올 주소를 안 받아 줄 수 있음)", "register_refused")
     ru = reg.get("redirect_uris")
@@ -317,6 +332,9 @@ def register_client(as_meta: dict, redirect_uri: str, timeout=20.0, log=_nolog, 
 # ---------------------------------------------------------------------------
 def loopback_redirect(admin_port: int, name: str) -> str:
     return f"http://127.0.0.1:{int(admin_port)}/api/connectors/{name}/callback"
+
+
+_SKIP_SCOPE = re.compile(r"(ads_|webhooks_|workspace_|group_)")      # 광고 집행·직원 초대 권한은 달라고 하지 않는다(만들기·읽기만 쓴다)
 
 
 class OAuthFlows:
@@ -349,7 +367,7 @@ class OAuthFlows:
         d = discover(mcp_url, self.timeout, self.log, name)
         cl = register_client(d["as_meta"], redirect_uri, self.timeout, self.log, name)
         verifier, challenge = pkce_pair()
-        sc = list(scopes) if scopes else list(d["scopes"])
+        sc = list(scopes) if scopes else [x for x in d["scopes"] if not _SKIP_SCOPE.match(str(x))]
         flow = {"name": name, "kind": "mcp", "verifier": verifier, "redirect_uri": redirect_uri,
                 "client_id": cl["client_id"], "client_secret": cl.get("client_secret"),
                 "token_endpoint": d["as_meta"]["token_endpoint"],

@@ -44,6 +44,7 @@ NOTE = ("[스스로 고치기] 이 앱의 글·단추·색·설정·동작을 �
         "없는 기능은 self_tool 로 만든다. 새 판(최신 판)을 깔아 달라고 하시면 self_fix action=update(깃허브에서 받아 깐다, 대화·설정·고치신 코드는 그대로). 화면·동작·도구 연결·앱 구조(server.py 포함)까지 모두 스스로 고칠 수 있다. "
         "「구조는 못 바꾼다」·「누가 짜 놓은 틀이라 안 된다」 고 말하지 않는다. 해 보지 않고 못 한다고 하지 않는다. 막히면 다른 길로 한 번 더 해 보고, 무엇을 해 봤고 어디서 막혔는지 사실대로 말한다.")
 FACE_LINES, MAX_TEXT = 20, 400_000
+TEST_MAX = 900      # 미리 시험의 시간 상한(초). 큰 모델이 올라가 있는 PC 에서 145초까지 걸린 적이 있다
 # 「누르셔야만 돈다·들어오신 분만 본다」 를 맡은 함수와 낱말. 넓게 잡는다(걸려도 빨간 줄 한 줄일 뿐)
 GATE_FNS = {"can_approve", "get_hand", "api_hand_approve", "hand_start", "_hand_run", "hand_create", "hand_prepare", "hand_reds", "read_only", "v5_needs_card", "auth", "check_csrf", "dispatch", "route",
             "is_local", "current_session", "current_device", "new_device", "new_session", "api_login", "api_setup", "api_device_approve", "api_password", "verify_password", "hash_password",
@@ -1098,7 +1099,7 @@ class SelfFix:
             raise self.ops.StepFail("바꾸지 않았습니다. 앱은 지금 그대로 잘 돌고 있습니다.", {"ko": "바꿔 끼우다 막혀 모두 전으로 되돌렸습니다", "raw": type(e).__name__})
 
     def _self_test(self, old, new, conf, work, stop, steps, new_test=False) -> dict:
-        """백업 속(고치기 전) 시험으로 사본을 잰다. 시간 상한 240초. 새 판 깔기는 새 판과 함께 온 시험으로(옛 시험은 새 기능을 모른다)."""
+        """백업 속(고치기 전) 시험으로 사본을 잰다. 시간 상한 TEST_MAX 초. 새 판 깔기는 새 판과 함께 온 시험으로(옛 시험은 새 기능을 모른다)."""
         p = self.spawn([sys.executable, "-u", os.path.join(new if new_test else old, "self_test.py"), "--old", old, "--new", new, "--config", conf, "--work", work], cwd=work)
         got, t0 = {"last": "", "msg": "준비"}, time.time()
 
@@ -1111,7 +1112,7 @@ class SelfFix:
                     got["last"] = s[7:]
         th = threading.Thread(target=reader, daemon=True)
         th.start()
-        while th.is_alive() and time.time() - t0 < 240 and not stop.is_set():
+        while th.is_alive() and time.time() - t0 < TEST_MAX and not stop.is_set():
             th.join(0.5)
             steps.say(f"{got['msg']} {int(time.time() - t0)}초")
         if p.poll() is None and (th.is_alive() or not got["last"]):
@@ -1124,7 +1125,7 @@ class SelfFix:
         try:
             return json.loads(got["last"])
         except ValueError:
-            return {"ok": False, "fail": "시험이 끝나지 않았습니다(240초)" if time.time() - t0 >= 240 else "시험 프로그램이 결과 없이 꺼졌습니다", "checks": [], "seconds": round(time.time() - t0, 1)}
+            return {"ok": False, "fail": f"시험이 끝나지 않았습니다({TEST_MAX}초)" if time.time() - t0 >= TEST_MAX else "시험 프로그램이 결과 없이 꺼졌습니다", "checks": [], "seconds": round(time.time() - t0, 1)}
 
     @staticmethod
     def spawn(cmd, cwd):

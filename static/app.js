@@ -4952,6 +4952,9 @@
     }
     btn.disabled = false;
   }
+  // 로그인 화면이 작은 창으로 끝나거나(탑뷰) 뒤로 오셔도 「연결됨」 이 바로 보이게
+  const connBack = () => { if (!document.hidden && S.admin && $("connList") && $("connList").offsetParent) refreshConnectors().catch(() => {}); };
+  addEventListener("pageshow", connBack); addEventListener("focus", connBack);
   async function connDisconnect(k, btn) {
     if (!(await confirmSheet(`${CONN_NAME[k]} 끊을까요?`, "차선우가 이 도구를 쓰지 않게 하고, 이 PC 에 둔 로그인 기록(토큰·열쇠)도 지웁니다. 다시 쓰려면 「연결」을 누르세요.", "끊기", true))) return;
     btn.disabled = true;
