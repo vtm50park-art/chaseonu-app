@@ -1,0 +1,14 @@
+{
+  "client_id": "https://cdn.jsdelivr.net/gh/vtm50park-art/chaseonu-app@main/client.json",
+  "client_name": "Chaseonu",
+  "client_uri": "https://github.com/vtm50park-art/chaseonu-app",
+  "redirect_uris": [
+    "http://127.0.0.1:8091/api/connectors/elevenlabs/callback",
+    "http://127.0.0.1:8091/api/connectors/topview/callback",
+    "http://127.0.0.1:8091/api/connectors/kling/callback",
+    "http://127.0.0.1:8091/api/connectors/dropshot/callback"
+  ],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
