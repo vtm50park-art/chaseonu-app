@@ -7428,7 +7428,7 @@ def make_handler(app: App, admin: bool = False):
                                 extra_msgs.append({"role": "tool", "tool_name": fn, "content": wrap_tool_text("편집", said_)})
                                 continue
                             state["held"] = state.get("held") or bool(app.cuts.here(cid))      # 이 일의 답인데 ✅ 를 기다리는 카드가 됐다
-                            if json.loads(app.get_hand(hid)["plan"] or "{}").get("paid_key"):      # 확인 카드가 꺼져 있어도 이 카드는 기다린다 — 시작했다고 말하지 않게 글을 따로
+                            if json.loads(app.db.one("SELECT plan FROM hand_actions WHERE id=?", (hid,))["plan"] or "{}").get("paid_key"):      # 확인 카드가 꺼져 있어도 이 카드는 기다린다 — 시작했다고 말하지 않게 글을 따로
                                 extra_msgs.append({"role": "tool", "tool_name": fn, "content": wrap_tool_text(
                                     "크레딧 승인 카드", f"크레딧 승인 카드 {hid}번이 본부장님 화면에 떠서 기다리고 있습니다. 누르셔야 시작하고, 아직 아무것도 만들지 않았습니다. "
                                                    "「크레딧 승인 카드를 띄웠습니다. 보시고 눌러 주시면 시작하겠습니다」 한 줄만 말씀드리고, 같은 것을 또 부르지 마세요.")})
