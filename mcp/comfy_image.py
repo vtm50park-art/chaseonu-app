@@ -10,10 +10,7 @@
   값이 통째로 {{SEED}} 인 칸은 무작위 숫자로 바꾼다.
 - ComfyUI 가 준 파일 이름·하위 폴더에 ..·절대 경로·구분자·드라이브 표기가 있으면 거부.
 - 저장은 그림 폴더 안, 서버가 정한 이름(cs_날짜_시각_무작위.확장자)으로만. 이미 있는 파일은 덮어쓰지 않는다.
-- 7판 그림 실사 기본값:
-  · 사람이 나오는 그림이면 ComfyUI 실제 모델 목록(GET /models/<폴더>, 안 되면 --comfy-dir\\models\\<폴더> 파일 목록)에서
-    Flux 2 Dev 계열 파일(이름에 flux 2 dev)을 찾는다. 있으면 Flux 2 Dev 흐름 틀(comfy_workflow.flux2_dev*.json)에 실제 파일
-    이름을 넣어 그린다(짐작한 이름 안 씀). 없으면 지금 흐름(실사 워크플로·기본 워크플로) 그대로.
+- 사람 그림은 지정한 슬롯을 먼저 쓴다. 자동 선택은 쓸 수 있는 SDXL 체크포인트 → Flux 2 Dev → 기존 실사·기본 흐름 순서다.
   · 11판: 화면 비율 6종·LoRA 여러 개·글 칸·시드는 흐름 파일이 무엇이든 image_flow.py 가 맞춘다. LoRA 가 어느 모델용인지는 lora_info.py.
   · 사람 그림 프롬프트에는 「VTM 연기·실사감 공법 2절」 피부 6항목을 영어로 붙이고 8K·perfect skin·flawless 류를 지운다.
     전신·먼 샷이면 모공 같은 세부 문구는 뺀다. 사람이 없는 그림(풍경·제품)에는 붙이지 않는다.
@@ -422,7 +419,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         flows = []
         mine = model_slot.find(slots(), args.get("_pick")) if args.get("_pick") else None      # 결정 46: 사용자이 고르신 모델이 있으면 그것 하나
         try:
-            fw, _picked = (None, "") if mine else flux2_flow()
+            fw = None if mine else auto_flow("", "", True, False)[0]
             if fw is not None:
                 flows.append(("사람 그림", ) + model_family(fw))
         except Exception:  # noqa
@@ -523,11 +520,13 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         return put(wf), fills
 
     # ---------- 결정 46 그림 모델 칸 ----------
-    def slots() -> list:
+    def slots(*, checkpoints_only=False) -> list:
         """폴더에 있는 그림 모델 전부(그릴 수 있는지까지)."""
         got, node = {}, {}
 
         def names(d):
+            if checkpoints_only and d in model_slot.DIRS and d != "checkpoints":
+                return []
             if d not in got:
                 got[d] = model_list(d)
             return got[d]
@@ -540,11 +539,11 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             return model_slot.flow(e, names, placeholder)
         return model_slot.rows(names, model_file, "image", make)
 
-    def slot_flow(e) -> tuple:
+    def slot_flow(e, person=False) -> tuple:
         """목록의 한 줄 → (흐름, 이름, 고른 파일). 못 짜면 Need."""
         if not e["ready"]:
             raise model_slot.Need(e["why"])
-        wf = model_slot.flow(e, model_list, placeholder)
+        wf = model_slot.flow(e, model_list, placeholder, portrait=person)
         fl = "slot" if not e["family"].startswith("Flux 2 Dev") else "flux2_dev_gguf" if e["name"].lower().endswith(".gguf") else "flux2_dev"
         return wf, fl, {"model": e["name"]}
 
@@ -558,7 +557,18 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         lost = 깨져 있지 않았으면 썼을 모델 이름을 담아 줄 목록 · drop = 이번 부탁에서 이미 못 그린 모델(다시 돌리지 않는다)."""
         lost, drop = [] if lost is None else lost, {str(x).lower() for x in drop}
         job, wf, picked = model_slot.job_of(say, prompt, person), None, {}
-        if job == "person":                       # 사람 그림: 7·8판 그대로 Flux 2 Dev 가 있으면 그것
+        if job == "person":
+            # _pick / _prev 는 호출부에서 먼저 처리한다. 일반 choose 는 Flux 우선이라
+            # 여기서는 checkpoints 안의 사용 가능한 SDXL끼리만 비교한다.
+            candidates = [e for e in slots(checkpoints_only=True)
+                          if e["family"] == "SDXL 계열" and e["label"].lower() not in drop
+                          and not e["name"].lower().endswith(".gguf")]
+            selected = model_slot.choose(candidates, say, prompt, person)
+            if selected is not None:
+                try:
+                    return slot_flow(selected, person=True)
+                except model_slot.Need as exc:
+                    raise base.ToolError(str(exc), "워크플로 없음") from exc
             try:
                 wf, picked = flux2_flow()
             except Exception:  # noqa
@@ -585,7 +595,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             if would is not None and would.get("torn"):
                 lost.append(would["label"])
             if e is not None and e["label"].lower() != model_slot.stem(now).lower():
-                return slot_flow(e)
+                return slot_flow(e, person)
         except model_slot.Need:
             pass
         return base_flow(photo and not torn(base_flow(photo)[0])) + (picked,)
@@ -680,7 +690,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         final = [str(x) for x in args.get("_final") or []][:4]      # 결정 13: 카드에 보인 글 그대로(앱만 넣는 칸) — 아무것도 더하거나 새로 뽑지 않는다
         if final:
             count = len(final)
-        # 7판: 사람 그림이면 피부 6항목 공법을 붙이고(8K·flawless 류 지움), Flux 2 Dev 가 있으면 그 흐름으로
+        # 7판: 사람 그림이면 피부 6항목 공법을 붙이고(8K·flawless 류 지움)
         # 8판: 「아이돌급·큰 눈·작은 얼굴·완벽한 피부」 같은 흔한 말은 지운다(사람 그림만)
         person0 = is_person(prompt, args.get("subject"))
         if person0:
@@ -704,7 +714,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                 if e is not None and e["key"] in tried:
                     continue
                 tried.append(e["key"] if e is not None else "")
-                wf, flow, picked = slot_flow(e) if e is not None else auto_flow(say, raw_prompt, person, args.get("_photo") is True, lost, [n for n, _w in back])
+                wf, flow, picked = slot_flow(e, person) if e is not None else auto_flow(say, raw_prompt, person, args.get("_photo") is True, lost, [n for n, _w in back])
                 return paint(args, wf, flow, picked, e, back, prompt, raw_prompt, final, count, person, far, lost=lost)
             except model_slot.Need as x:
                 if key:
@@ -736,7 +746,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                     e = model_slot.choose([x for x in slots() if x["ready"] and x["label"].lower() not in been], say, prompt, person)
                     if e is None:
                         break
-                    w, f, p = slot_flow(e)
+                    w, f, p = slot_flow(e, person)
                 been.add(model_slot.stem(image_flow.model_name(w)).lower())
                 return go(w, f, p, name)
             except model_slot.Need:
