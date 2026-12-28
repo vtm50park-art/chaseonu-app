@@ -44,11 +44,15 @@ class Stop(Exception):
         self.ko, self.tell, self.raw = ko, tell, raw
 
 
-# 토씨가 달라도 알아듣는다: 「새 판」 이 있거나, 깃허브·저장소와 이 앱을 함께 말씀하신 짧은 말. 물으시는 말·다른 프로그램 이야기는 아니다
-_MINE = re.compile(r"새\s*판|(?=.*(?:깃\s*(?:허브|헙)?|저장소))(?=.*(?:너|네|니|앱|차선우|올린|올려))")
-_VERB = re.compile(r"깔(?:아|고|자|어|면|기)|설치\s*(?:해|하|좀)|업(?:데이트|뎃)\s*(?:해|하|좀)|적용\s*(?:해|하)")
-_NOT = re.compile(r"지\s*마|지\s*말|말고|말아|기능|어떻|방법|왜|언제|뭐|무엇|\?|돼|되나|되면|되니|될까|할까|깔렸|깔았|깔린|했|안\s*깔|파이썬|모델|플러그인|노드|컴피|올라마|크롬|윈도|드라이버|프로그램|게임")
-_OTHER = re.compile(r"(?i)(?!chaseonu|app|github|git)\b[a-z][a-z0-9._-]{2,}")
+# 토씨나 앞말이 조금 달라도 알아듣는다. 정해 둔 앞말 + 「새 판」(또는 깃허브·저장소에 올린 것) + 시키는 말로 끝날 때만 — 모르는 낱말이 섞이면(다른 프로그램·물으심·겪은 일) 두뇌가 앞뒤를 본다
+_PRE = (r"(?:(?:차선우(?:야|아)?|야|너|네|앱|지금|빨리|바로|얼른|자|그럼|이제|좀|다시|새로|내가|방금|아까|깃\s*(?:허브|헙)?(?:에서|에)?|저장소(?:에서|에|의)?|올린|있는|"
+        r"올려\s*(?:놓은|둔|놨으니까?|뒀으니까?)|올렸으니까?|나왔으니까?|거|것|걸|이거|그거)\s*[,.~]?\s*)")
+_NEW = r"새\s*판(?:이|을|를|으로|로)?(?![가-힣])"
+_MID = r"(?:\s*(?:(?:내려\s*)?받아(?:서)?|좀|다시|빨리|바로|지금|얼른|나왔으니까?|올렸으니까?|올려\s*(?:놨|뒀)으니까?|앱에|네가|너가|직접|스스로|알아서)(?![가-힣]))*"
+_CMD = r"\s*(?:깔아|설치\s*해|업데이트\s*해|업뎃\s*해|적용\s*해)(?:라|(?:\s*(?:봐라|봐요?|줘라|줘요?|주세요|줄래요?)))?\s*[.!~ㅎㅋ^]*\s*"
+LOOSE_RX = re.compile(rf"\s*{_PRE}*{_NEW}{_MID}{_CMD}|\s*(?=[^\n]*(?:깃\s*(?:허브|헙)?|저장소))(?=[^\n]*(?:올린|올렸|올려|새로))(?:{_PRE})+{_MID}{_CMD}")
+HEAD_RX = re.compile(rf"\s*{_PRE}*{_NEW}")
+_NOT = re.compile(r"지\s*마|지\s*말|말고|말아|기능|어떻|방법|왜|언제|뭐|무엇|\?|돼|되나|되면|되니|될까|할까|깔렸|깔았|깔린|했|안\s*깔|면|기\s*전|아서|자마자|나서|느려|고장|꺼져|내일|나중|야\s*하|그림|그려")
 
 
 def said(text) -> str | None:
@@ -60,13 +64,23 @@ def said(text) -> str | None:
         return "theirs"
     if MINE_RX.fullmatch(t):
         return "mine"
-    if SAY_RX.fullmatch(t) or _MINE.search(t) and _VERB.search(t) and not _NOT.search(t) and not _OTHER.search(t):
+    if SAY_RX.fullmatch(t) or LOOSE_RX.fullmatch(t):
         return ""
     return None
 
 
 ASK_RX = re.compile(r"새\s*판[^\n]{0,20}(?:깔렸|깔았|깔린|설치\s*(?:됐|되었|했)|들어갔|적용\s*(?:됐|되었))|지금\s*(?:몇|무슨|어느)\s*판|최신\s*판\s*(?:이야|이냐|맞|인가)")
-TOLD_RX = re.compile(r"(?s)(?:새\s*판|최신\s*판|chaseonu-app|action\s*=\s*update).{0,160}?(?:깔았|깔고\s*있|깔려\s*있|설치했|설치\s*(?:됐|되었|완료|중)|설치가\s*(?:끝|완료|되)|업데이트했|업데이트\s*(?:됐|되었|완료)|적용했|적용\s*(?:됐|되었|완료))")
+TOLD_RX = re.compile(r"(?:새\s*판|최신\s*판|chaseonu-app|action\s*=\s*update)[^\n]{0,160}?(?:깔았(?!는지|나|을까)|깔고\s*있|설치했|설치\s*(?:됐|되었|완료|중입)|설치가\s*(?:끝|완료)|업데이트했|업데이트\s*(?:됐|되었|완료)|적용했|적용\s*(?:됐|되었|완료))")
+OURS_RX = re.compile(r"chaseonu-app|self_fix|action\s*=\s*update")
+
+
+def only_said(asked_, told) -> str:
+    """두뇌가 이 앱의 새 판을 깔았다고 말했나 — do(까시라는 말씀이었다) · note(사실만 적는다) · ""(이 앱 이야기가 아니다)."""
+    a, t = str(asked_ or ""), str(told or "")
+    head = bool(HEAD_RX.match(a))
+    if not TOLD_RX.search(t) or not (head or OURS_RX.search(t)):
+        return ""
+    return "do" if said(a) is not None or head and re.search(r"깔|설치|업데이트|업뎃|적용", a) and not _NOT.search(a) else "note"
 
 
 def asked(text) -> bool:

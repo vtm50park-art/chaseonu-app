@@ -4870,7 +4870,7 @@
       else sub.textContent = k === "google" ? "연결 안 됨 · 본부장 개인 구글만" : "연결 안 됨 · 브이티엠 계정";
       meta.append(nm, sub);
       if (k !== "google") {      // 결정 26
-        for (const [cls, t] of (S.confirmOn ? [["wide", "기본 꺼짐 · 말씀하시고 ✅ 하신 한 건에만"], ["slim", "말씀 + ✅ 한 건만"]] : [["wide", "기본 꺼짐 · 이름을 말씀하신 한 건에만"], ["slim", "말씀하신 한 건만"]])) meta.append(Object.assign(document.createElement("span"), { className: "tool-sub nb paid-off " + cls, textContent: t }));
+        for (const [cls, t] of [["wide", "보기는 언제나 · 크레딧은 승인하실 때만"], ["slim", "크레딧은 승인하실 때만"]]) meta.append(Object.assign(document.createElement("span"), { className: "tool-sub nb paid-off " + cls, textContent: t }));
       }
       if (k === "elevenlabs" && !st.connected) {
         const kb = document.createElement("button"); kb.type = "button"; kb.className = "link-btn"; kb.textContent = "열쇠로 연결";

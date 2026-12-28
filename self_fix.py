@@ -162,7 +162,7 @@ class SelfFix:
         self.lock = threading.Lock()
         self._cache: dict = {}
         self.stop_server = None                  # main() 이 넣는다: 서버를 멈추는 함수들
-        self.wait_say, self.wait_max = 8.0, 120.0      # 다시 켜기: 이만큼 조용하면 한마디 · 이만큼 지나면 그냥 켠다
+        self.wait_say, self.wait_max, self.wait_hands = 8.0, 120.0, 600.0      # 다시 켜기: 이만큼 지나면 한마디 · 쓰던 답을 기다리는 끝 · 돌던 PC 일을 기다리는 끝
 
     # ---------------- 앱이 켜질 때 ----------------
     def config(self) -> str:
@@ -715,11 +715,12 @@ class SelfFix:
 
     def only_said(self, cid, uid, asked, told):
         """두뇌가 새 판을 깔았다고 말했는데 앱이 깐 기록이 없으면 — 까신다는 말씀이었으면 앱이 바로 깔고, 아니면 사실만 적는다."""
-        if not up.TOLD_RX.search(str(told or "")) or self.waiting():
+        kind = up.only_said(asked, told)
+        if not kind or self.waiting():
             return None
         if self.app.db.one("SELECT 1 FROM hand_actions WHERE conv_id=? AND fn='self_fix' AND args LIKE '%\"update\"%' AND (status IN ('pending','running') OR created_at>=(SELECT created_at FROM messages WHERE id=?))", (cid, uid)):
             return None
-        if re.search(r"깔|설치|업데이트|업뎃|적용", str(asked or "")) and not up._NOT.search(str(asked)):
+        if kind == "do":
             got = self.said(cid, "새 판 깔아")
             return dict(got, text="앱 기록: 앞의 답과 달리 새 판은 아직 깔리지 않았습니다. " + got["text"]) if got else None
         return {"text": "앱 기록: 이번에 새 판을 깐 일은 없습니다. 까시려면 「새 판 깔아」 라고 말씀해 주세요.", "chips": []}
@@ -1186,19 +1187,39 @@ class SelfFix:
 
     def idle(self) -> bool:
         a = self.app
-        film = {r["id"] for r in a.db.q("SELECT id FROM hand_actions WHERE fn='comfy_video' AND status='running'")} if a.hands_running else set()
-        if a.active or set(a.hands_running) - film:      # 영상은 엔진이 따로 뽑고, 앱이 켜지면 이어 지켜본다(video_maker.resume)
+        if a.active or set(a.hands_running) - set(a.video.jobs):      # 엔진에 넣어 둔 영상은 앱이 켜지면 이어 지켜본다(video_maker.resume)
             return False
         return not any(t.is_alive() for t in list(a.loop.threads.values()))
 
+    def _wind_up(self, sec=15.0):
+        """오래 안 끝나는 일을 「멈춤」 단추처럼 멈추고, 쓰던 답이 저장되기를 잠깐 기다린다."""
+        a = self.app
+        for cid, x in list(a.active.items()):
+            x["stop"].set()
+            a.loop.halt(cid, x["t0"])
+            try:
+                x["sock"].shutdown(2)
+            except (AttributeError, KeyError, OSError):
+                pass
+        for hid, ev in list(a.hands_running.items()):
+            if hid not in a.video.jobs:
+                ev.set()
+        t0 = time.time()
+        while time.time() - t0 < sec and not self.idle():
+            time.sleep(0.2)
+
     def _go(self, st):
         t0, calm, told = time.time(), 0.0, False
-        while calm < 1.5 and time.time() - t0 < self.wait_max:      # 끝없이 기다리지 않는다: 하던 일이 안 끝나도 wait_max 뒤에는 켠다
+        while calm < 1.5:                        # 끝없이 기다리지 않는다: 쓰던 답은 wait_max, 돌던 PC 일은 wait_hands 까지
             time.sleep(0.3)
             calm = calm + 0.3 if self.idle() else 0.0
-            if not told and time.time() - t0 > self.wait_say:
+            most = self.wait_hands if set(self.app.hands_running) - set(self.app.video.jobs) else self.wait_max
+            if not told and not calm and time.time() - t0 > self.wait_say:
                 told = True
-                self.app.loop.post(st["cid"], f"바꿀 준비는 끝났습니다. 지금 하던 일이 끝나는 대로 앱을 다시 켭니다. 안 끝나도 {max(1, round(self.wait_max / 60))}분 안에는 켭니다.", [])
+                self.app.loop.post(st["cid"], f"바꿀 준비는 끝났습니다. 지금 하던 일이 끝나는 대로 앱을 다시 켭니다. 안 끝나도 {max(1, round(most / 60))}분 안에는 켭니다.", [])
+            if time.time() - t0 > most:
+                self._wind_up()
+                break
         cur = self.state()
         if cur.get("phase") != "waiting" or cur.get("n") != st["n"]:
             return
