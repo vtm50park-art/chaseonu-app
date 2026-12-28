@@ -47,12 +47,58 @@ class _Child:
 
 CHILD_RX = _Child()
 
-# 사용자 말에 자주 나오는 한글 이름 → 사이트에서 찾히는 영어
-ALIAS = (("플럭스", "flux"), ("제트이미지", "z-image"), ("지이미지", "z-image"), ("큐웬", "qwen"), ("스테이블디퓨전", "stable diffusion"), ("일러스트리어스", "illustrious"),
-         ("포니", "pony"), ("애니메이션", "anime"), ("애니", "anime"), ("지브리", "ghibli"), ("실사", "realistic"), ("한국인", "korean"), ("한국", "korean"), ("수채화", "watercolor"),
-         ("픽셀아트", "pixel art"), ("픽셀", "pixel"), ("필름", "film"), ("인물", "portrait"), ("피부", "skin"), ("시네마틱", "cinematic"), ("영화", "cinematic"),
-         ("스타일", "style"), ("화풍", "style"), ("드림셰이퍼", "dreamshaper"), ("리얼비스", "realvis"), ("저거넛", "juggernaut"), ("저거너트", "juggernaut"), ("훈위안", "hunyuan"), ("크로마", "chroma"),
-         ("시비타이", ""), ("씨비타이", ""), ("허깅페이스", ""), ("허깅", ""))
+# 모델 이름의 영어 → 부르시는 한글. 이름 표는 여기 한 벌이다 — 찾아 받기(english)와 모델 칸(slot_pick)이 같이 쓴다. 여기 없는 이름은 소리로 맞춘다(sound)
+NAME_KO = {
+    "flux": ("플럭스", "플락스"), "z-image": ("제트이미지", "지이미지"), "qwen": ("큐웬", "쿠엔"), "krea": ("크레아",), "hidream": ("하이드림",), "chroma": ("크로마",), "lumina": ("루미나",),
+    "sdxl": ("에스디엑스엘",), "sd": ("에스디",), "ltx": ("엘티엑스",), "hunyuan": ("훈위안", "훈위엔"), "stable diffusion": ("스테이블디퓨전",),
+    "klein": ("클라인",), "schnell": ("슈넬",), "turbo": ("터보",), "dev": ("데브",),
+    "juggernaut": ("저거넛", "저거너트", "저그넛", "저거노트"), "dreamshaper": ("드림셰이퍼", "드림쉐이퍼"), "realvis": ("리얼비스", "리얼비즈"), "illustrious": ("일러스트리어스",), "pony": ("포니",), "animagine": ("애니마진",), "noobai": ("누브에이아이", "눕에이아이"),
+}
+NEAR_KO = {"z": ("제트",), "wan": ("완",), "xl": ("엑스엘",)}      # 짧거나 다른 뜻도 있어 뒤의 숫자 · 이름과 함께일 때만 이름인 것 — 찾는 말(english)에는 쓰지 않는다
+# 이름이 아니라 그림체 · 소재 → 사이트에서 찾히는 영어
+STYLE_KO = (("애니메이션", "anime"), ("애니", "anime"), ("지브리", "ghibli"), ("실사", "realistic"), ("한국인", "korean"), ("한국", "korean"), ("수채화", "watercolor"),
+            ("픽셀아트", "pixel art"), ("픽셀", "pixel"), ("필름", "film"), ("인물", "portrait"), ("피부", "skin"), ("시네마틱", "cinematic"), ("영화", "cinematic"), ("스타일", "style"), ("화풍", "style"))
+ALIAS = tuple((k, en) for en, ks in NAME_KO.items() for k in ks if k not in NEAR_KO.get(en, ())) + STYLE_KO + (("시비타이", ""), ("씨비타이", ""), ("허깅페이스", ""), ("허깅", ""))
+
+
+def called(en: str) -> str:
+    """영어 이름 하나를 부르시는 말 모두(정규식 조각). 띄어 쓰셔도 된다."""
+    ks = dict.fromkeys(NAME_KO.get(en, ()) + NEAR_KO.get(en, ()))
+    return "(?:" + "|".join([r"\s*".join(k) for k in sorted(ks, key=len, reverse=True)] + [re.escape(en)]) + ")"
+
+
+# ---- 소리: 한글로 부르신 이름과 영어 파일 이름을 닿소리 뼈대로 견준다(「리얼비스」 = realvis = L-L-P-S)
+_HEAD_S = ("K", "K", "N", "T", "T", "L", "M", "P", "P", "S", "S", "", "S", "S", "S", "K", "T", "P", "H")
+_FOOT_S = ("", "K", "K", "KS", "N", "N", "N", "T", "L", "LK", "LM", "LP", "LS", "LT", "LP", "L", "M", "P", "P", "T", "T", "N", "T", "T", "K", "T", "P", "")
+_LETTER = {"엑스엘": "xl", "에이아이": "ai"}
+_EN_S = ((r"tion", ("SN",)), (r"ght", ("T",)), (r"(?<![a-z])gh", ("K",)), (r"gh", ("",)), (r"sch|sh", ("S",)), (r"ch(?=[lr])", ("K",)), (r"ch", ("K", "S")), (r"ph", ("P",)), (r"th", ("S", "T")), (r"ck|q", ("K",)), (r"ng(?![aeiouy])", ("N",)), (r"w|y", ("|",)), (r"(?<![a-z])x", ("S",)), (r"x", ("KS",)),
+         (r"c(?=[eiy])", ("S",)), (r"g+(?=[eiy])", ("K", "S")), (r"[ck]|g", ("K",)), (r"[td]", ("T",)), (r"[szj]", ("S",)), (r"[bpfv]", ("P",)), (r"l", ("L",)), (r"r(?=[aeiouy])", ("L",)), (r"r", ("",)), (r"m", ("M",)), (r"n", ("N",)), (r"h", ("H",)), (r".", ("|",)))
+_EN_S = tuple((re.compile(p), v) for p, v in _EN_S)
+
+
+def _bone(x: str) -> str:
+    return re.sub(r"(.)\1+", r"\1", x).replace("|", "")      # 붙은 같은 소리는 하나, 사이에 홀소리가 있으면 둘
+
+
+def sound(name: str) -> set:
+    """이름 하나의 닿소리 뼈대들(영어는 읽는 법이 여럿일 수 있다). 숫자와 기호는 보지 않는다."""
+    t = str(name or "").lower()
+    for ko, en in _LETTER.items():
+        t = t.replace(ko, en)
+    out = {""}
+    for w in re.findall(r"[가-힣]+|[a-z]+", t):
+        if w[0] >= "가":
+            got = {"".join(_HEAD_S[(ord(c) - 44032) // 588] + "|" + _FOOT_S[(ord(c) - 44032) % 28] for c in w)}
+        else:
+            got, i = {""}, 0
+            while i < len(w):
+                m, v = next((m, v) for p, v in _EN_S for m in (p.match(w, i),) if m)
+                got, i = {g + x for g in got for x in v}, m.end()
+                got = set(sorted(got)[:16])
+        out = set(sorted(a + b for a in out for b in got)[:32])
+    return {_bone(x) for x in out}
+
+
 _DROP = re.compile(r"체크\s*포인트|최신\s*판|체크포인트|로라|loras?(?![a-z])|모델|파일|링크|영상용|영상|비디오|동영상|그림용|그림|이미지용|이미지|최신|좋은|괜찮은|추천|하나|한\s*개|두\s*개|세\s*개|\d+\s*개|나머지|전부|다시|다른|"
                    r"찾아서?|찾고|찾|구해|받아서?|받고|받을래|받자|받|다운로드|다운\s*로드|다운|내려|깔아|설치해?|골라서?|알아서|"
                    r"civitai|hugging\s*face|차선우|특보|이거|그거|저거|거기서?|에서|으로|용(?=\s|$)", re.I)

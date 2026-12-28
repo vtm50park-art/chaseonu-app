@@ -278,6 +278,7 @@ class Custom:
             if isinstance(o, dict):
                 hand = self._sig(o) != app.db.get("custom_sig", "")
                 p = o.get("성격")
+                p = self.default if p in self.old else p      # 옛 기본 글이 파일에 남아 있어도 새 기본 글로
                 if isinstance(p, str) and p.strip() and (hand or app.db.get("persona") in (None, self.default) or app.db.get("persona") in self.old):
                     app.db.set("persona", p[:20000])
                 for k, v in (o.get("도구") if isinstance(o.get("도구"), dict) else {}).items():

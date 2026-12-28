@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _mcp_base as base  # noqa: E402
+import log_when  # noqa: E402
 import oauth_remote as oa  # noqa: E402
 
 POLICIES = {
@@ -584,7 +585,8 @@ class Bridge:
     def log(self, event, **fields):
         if not self.log_file:
             return
-        parts = [time.strftime("%Y-%m-%dT%H:%M:%S"), event] + [f"{k}={v}" for k, v in fields.items()]
+        when, fit = log_when.head(event, fields, "%Y-%m-%dT%H:%M:%S")      # 56판: 도구를 부를 때마다 생기는 줄에는 시각이 없다
+        parts = [when, event] + [fit(f"{k}={v}") for k, v in fields.items()]
         try:
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(" ".join(str(p) for p in parts) + "\n")

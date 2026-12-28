@@ -23,6 +23,7 @@ TEXT_EXT = {".txt", ".md"}
 PDF_EXT = {".pdf"}
 MAX_FILE_BYTES = 20 * 1024 * 1024
 LIST_MAX = 200
+OTHER = "이 도구로는 못 읽습니다. 여기서 끝내지 말고 pc_run 으로 다른 길(파이썬이나 깔린 프로그램)을 한 번 해 보세요."
 
 
 
@@ -282,7 +283,7 @@ def make_handlers(root: Root, max_chars: int):
         ext = os.path.splitext(target)[1].lower()
         size = os.path.getsize(target)
         if size > MAX_FILE_BYTES:
-            raise base.ToolError("파일이 너무 커서(20MB 넘음) 읽지 않았습니다.", "파일이 너무 큼")
+            raise base.ToolError("파일이 커서(20MB 넘음) 이 도구로는 읽지 않았습니다. pc_run 으로 필요한 부분만 읽어 보세요.", "파일이 너무 큼")
         with open(target, "rb") as f:
             raw = f.read()
         name = Path(target).name
@@ -292,14 +293,14 @@ def make_handlers(root: Root, max_chars: int):
             except Exception:
                 text = ""
             if not looks_readable(text):
-                return {"text": f"{name}: 이 PDF 에서는 글을 뽑지 못했습니다(그림으로 된 PDF 이거나 지원하지 않는 형식).",
+                return {"text": f"{name}: 이 PDF 에서는 글을 뽑지 못했습니다(그림으로 된 PDF 이거나 지원하지 않는 형식). " + OTHER,
                         "structured": {"summary": "글을 뽑지 못함"}}
         elif ext in OFFICE_EXT:
             text = office_text(raw, ext)
             if not text.strip():
-                return {"text": f"{name}: 이 파일에서는 글을 찾지 못했습니다(그림만 들었거나 깨진 파일).", "structured": {"summary": "글을 찾지 못함"}}
+                return {"text": f"{name}: 이 파일에서는 글을 찾지 못했습니다(그림만 들었거나 깨진 파일). " + OTHER, "structured": {"summary": "글을 찾지 못함"}}
         elif ext not in TEXT_EXT and is_binary(raw):
-            return {"text": f"{name}: 글 파일이 아니라 읽을 글이 없습니다({size:,}바이트).", "structured": {"summary": "글 파일 아님"}}
+            return {"text": f"{name}: 글 파일이 아니라 읽을 글이 없습니다({size:,}바이트). " + OTHER, "structured": {"summary": "글 파일 아님"}}
         else:
             text = decode_text(raw)
         clipped = base.clip(text, max_chars - len(name) - 4)

@@ -114,6 +114,15 @@ def ratios_in(text: str) -> tuple:
     return nums, strong, weak, soft + [r for r, rx in _SOFT if _said(rx, t)]
 
 
+def told(text: str, arg="") -> str:
+    """사용자이 이번 말씀에 직접 하신 비율만(없으면 빈 글). 「영화처럼」 같은 느낌 말은 비율이 아니다. arg = 두 가지를 말씀하셨을 때 두뇌가 이번에 고른 것."""
+    nums, strong, weak, soft = ratios_in(text)
+    a, got = norm_ratio(arg), nums + strong
+    if a and a in got:
+        return a
+    return (nums[-1:] + strong[:1] + weak[-1:] + [r for r in soft if r != "21:9"] + [""])[0]
+
+
 def pick_ratio(text: str, arg, before: str = "") -> str:
     """쓸 비율. 분명히 말씀하신 비율 > 모델이 고른 값 > 비율 같아 보이는 말 > 바로 앞 그림(다시 그리기) > 빈 글(그림 도구가 사람 3:4 · 그 밖 1:1)."""
     a = norm_ratio(arg)

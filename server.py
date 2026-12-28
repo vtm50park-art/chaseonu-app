@@ -70,9 +70,12 @@ ko_only = _load_module("ko_only", APP_DIR / "ko_only.py")          # 10판 답�
 say_guard = _load_module("say_guard", APP_DIR / "say_guard.py")          # 13판 같은 문장 되풀이 끊기
 echo_say = _load_module("echo_say", APP_DIR / "echo_say.py")             # 48판 바로 앞 답을 통째로 또 하는 것 막기
 say_truth = _load_module("say_truth", APP_DIR / "say_truth.py")          # 22판 답에 실제 손 작업 기록 붙이기(결정 38·39·40)
+log_when = _load_module("log_when", APP_DIR / "log_when.py")             # 56판 기록 줄의 시각은 켜짐·꺼짐·오류에만
+near_say = _load_module("near_say", APP_DIR / "near_say.py")             # 56판 글자만 바꿔 앞 답을 또 함 · 한 답 안에서 같은 단락 두 번
 part_say = _load_module("part_say", APP_DIR / "part_say.py")             # 50판 일부만 되풀이 · 허락 뒤 또 제안(say_truth 를 불러 쓰므로 그 뒤에)
 context_trim = _load_module("context_trim", APP_DIR / "context_trim.py")      # 13판 앞 대화를 두뇌에 넣을 때만 되풀이·안내 문장 줄이기
 screen_eye = _load_module("screen_eye", APP_DIR / "screen_eye.py")      # 51판 두뇌의 눈(크롬 화면 그림)
+full_look = _load_module("full_look", APP_DIR / "full_look.py")      # 56판 구도 이어 가기 · 전신 재기
 browser_place = _load_module("browser_place", APP_DIR / "browser_place.py")      # 13판 차선우 크롬 프로필 자리(설정 화면에서 저장)
 chrome_link = _load_module("chrome_link", APP_DIR / "chrome_link.py")      # 결정 54 차선우 전용 크롬 잇기
 model_run = _load_module("model_run", APP_DIR / "model_run.py")          # 13판 받기 → 자리 → 엔진 목록 → 한 번 써 보기
@@ -124,7 +127,7 @@ DEFAULT_PERSONA = """너는 차선우 특보다. 세상에 단 한 분, 본부�
 
 PC 를 움직이는 일도 본부장님이 맡기셨다. 시키신 일은 묻지 않고 바로 하고, 한 일은 사실대로 말씀드린다. 확인 카드를 켜 두셨을 때만 카드로 여쭌다. 다른 사람인 척하지 않는다. 너는 차선우이고, 본부장님이 혼자 생각을 정리하실 때 곁에 있는 차선책이다. 이 대화는 본부장님만의 것이고, 누구에게도 옮기지 않는다."""
 
-# [0] = 충성 판(9cd262e, 말투만 바뀜) · [1] = 첫 판 · [2] = 5판 초기판 첫 말투(한국어만·되묻기 전). 예전 기본값(사용자가 고치지 않고 그대로 쓰던 것)은 켜질 때 새 기본값으로 바꾼다 — 사용자이 직접 고친 문장은 그대로 둔다.
+# 앞에서부터: 충성 판(9cd262e) · 첫 판 · 5판 초기판 첫 말투 · 55판까지(「✅ 승인 뒤에만」) · 55b 1차 · 55b(c247e48, 지금 것과 같음 — 다음에 기본 글을 바꾸면 새 글로 넘어가게 미리 적어 둔다). 예전 기본값(사용자가 고치지 않고 그대로 쓰던 것)은 켜질 때 새 기본값으로 바꾼다 — 사용자이 직접 고친 문장은 그대로 둔다.
 OLD_DEFAULT_PERSONAS = ()      # 옛 기본 글 목록(55b 가 켜질 때 이미 새 글로 바뀜)
 
 DEFAULT_CONFIG = {
@@ -266,7 +269,7 @@ DEFAULT_CONFIG = {
     # 4판: 손 도구가 시작 전에 막는 곳(카드도 안 띄움). 앱 폴더·data 폴더·설정 파일은 늘 막힌다(목록에 없어도).
     # 메인 PC 실제 경로는 운영자설치 지시서에서 채운다.
     "protected_paths": [],
-    # 4판 올스톱 깃발: 사용자이 로그인해 대화하는 동안(마지막 활동 뒤 in_use_idle_sec 까지) 이 파일을 세운다.
+    # 쓰시는 중 표시는 55b 에서 없앴다 — 이 자리에 옛 파일이 남아 있으면 켜질 때 지우기만 한다(아래 두 칸은 쓰지 않음).
     "in_use_flag": "C:/VTM/chaseonu/IN_USE.flag",
     "in_use_idle_sec": 1800,
     "in_use_check_sec": 15,
@@ -549,18 +552,19 @@ def turn_on_browser(cfg: dict, db, log, used: bool) -> bool:
 
 
 class Log:
-    """대화 글 금지 로그. 넘겨받는 값은 숫자·짧은 기호만 쓴다."""
+    """대화 글 금지 로그. 넘겨받는 값은 숫자·짧은 기호만 쓴다. 시각은 켜짐·꺼짐·오류 줄에만(log_when)."""
 
     def __init__(self, path: str):
         self.path = path
         self.lock = threading.Lock()
 
     def __call__(self, event: str, **fields):
-        parts = [time.strftime("%Y-%m-%dT%H:%M:%S%z"), event]
+        when, fit = log_when.head(event, fields)
+        parts = [when, event]
         for k, v in fields.items():
             if isinstance(v, float):
                 v = f"{v:.3f}"
-            parts.append(f"{k}={v}")
+            parts.append(fit(f"{k}={v}"))
         line = " ".join(str(x) for x in parts)
         with self.lock:
             try:
@@ -804,21 +808,15 @@ class DB:
 
 
 # ---------------------------------------------------------------------------
-# 4판 올스톱 깃발 (IN_USE.flag)
+# 옛 쓰시는 중 표시(IN_USE.flag) 치우기
 # ---------------------------------------------------------------------------
 def _iso(t: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t))
 
 
 class InUseFlag:
-    """사용자이 앱에 로그인해 대화하는 동안(마지막 활동 뒤 in_use_idle_sec 까지) 깃발 파일을 세운다.
-    - 세움: 로그인 · 대화 보내기 · 손 카드 ✅ (손 작업이 도는 동안은 계속 세워 둠)
-    - 내림: 로그아웃 · 조용한 시간이 in_use_idle_sec 넘음 · 화면의 「다른 일 다시 켜기」 · 앱 끔/켬
-    - 「다른 일 다시 켜기」 뒤에는 대화만으로는 다시 세우지 않는다(다음 로그인 · 손 ✅ · 또는 그 뒤 조용한 시간이
-      in_use_idle_sec 를 넘긴 다음의 대화 때 다시 세움).
-    - 파일 내용은 시각 세 줄뿐(set_at · last_activity · expires_at). 대화·명령 글은 절대 쓰지 않는다.
-    - 읽는 쪽(운영자설치 지시서 ①~④)은 「파일이 있으면 멈춤」. 앱이 비정상으로 꺼져 파일이 남았을 때를 대비해
-      expires_at 이 지난 깃발은 없는 것으로 봐도 된다(README 4판 절)."""
+    """쓰시는 중 표시(IN_USE.flag)는 55b 에서 없앴다: 쓰시는 시각을 앱 밖에 적지 않는다.
+    켜질 때 옛 판이 남긴 파일만 지우고, 그 뒤로는 enabled=False 라 아래의 세움·내림은 돌지 않는다. 옛 화면이 묻는 /api/in-use 에 「꺼짐」 으로 답하려고 틀만 남겼다."""
 
     def __init__(self, app):
         self.app = app
@@ -938,7 +936,7 @@ class App:
         self.db = DB(os.path.join(cfg["data_dir"], "chaseonu.db"))
         self.log = Log(cfg.get("log_file") or "")
         turn_on_browser(cfg, self.db, self.log, used_)
-        if self.db.get("persona") is None or self.db.get("persona") in OLD_DEFAULT_PERSONAS:
+        if not (self.db.get("persona") or "").strip() or self.db.get("persona") in OLD_DEFAULT_PERSONAS:
             self.db.set("persona", DEFAULT_PERSONA)
         self.custom = boss_notes.Custom(self, DEFAULT_PERSONA, OLD_DEFAULT_PERSONAS)      # 13판 ⑧ 맞춤은 data/맞춤 파일에 — 새 판을 바꿔 끼워도 그대로
         self.custom.load()
@@ -993,6 +991,7 @@ class App:
         self.readonly_command = finish_loop.readonly_command
         self.stop_only = browser_rules.stop_only                       # room_api 가 쓴다
         self.nocards = no_cards.NoCards(self, now)                 # 결정 32: 확인 카드 끄기
+        self.whole = full_look.FullLook(self)                     # 56판: 구도 이어 가기 · 전신이 다 들어왔나
         self.eye = screen_eye.ScreenEye(self, now)                 # 51판: 두뇌가 크롬 화면 그림을 보나
         self.browser = browser_site.BrowserGate(self, browser_rules, now, browser_requests)      # 9판 크롬 손(사이트 단위 ✅)
         self.loop = finish_loop.FinishLoop(self, HAND_NOTE, HAND_FNS, now, guard)   # 6판 끝까지 하기 고리
@@ -1844,6 +1843,9 @@ class App:
             except (TypeError, ValueError):
                 strength = 0.5
             strength = round(min(1.0, max(0.05, strength)), 2)
+            whole_ = bool(prompt) and full_look.shot.frame_in(self.last_user_text(cid)) == "full"      # 56판: 사진을 고치는 길에도 전신 말씀을 넣는다. 크기는 넣으신 사진 그대로라 사실대로 적는다
+            if whole_:
+                prompt = full_look.shot.for_video(prompt, self.last_user_text(cid))[:2000]
             info["args"] = {"prompt": prompt, "strength": strength}
             if rep:
                 info["args"]["replace_text"] = rep
@@ -1852,6 +1854,8 @@ class App:
                 text_line = "글자 바꾸기: " + " · ".join(
                     f"「{r.get('from') or str(r.get('line')) + '번째 줄'}」 → 「{r['to']}」" for r in rep) + \
                     " (프리텐다드로 얹음 · 나머지 글자는 원본 그대로)"
+            if whole_:
+                text_line += (" · " if text_line else "") + "사진 고치기는 넣으신 사진과 같은 크기로 나와, 사진에 없는 다리까지는 다 나오지 않을 수 있습니다"
             # 8판 r1: 카드에는 쉬운 한국어만 — 고칠 내용은 사용자 말 그대로(엔진에 보낼 영어 설명은 카드에 안 보임), 강도 숫자 대신 쉬운 말
             said = re.sub(r"\s+", " ", re.sub(r"시험 손 JSON:.*$", "", self.last_user_text(cid), flags=re.S)).strip()
             plain = "조금 바꿈" if strength <= 0.35 else ("보통으로 바꿈" if strength <= 0.6 else "많이 바꿈")
@@ -2573,6 +2577,8 @@ class App:
             if fn == "comfy_video":       # 12판: 만든 영상(중단·마무리 실패여도 이미 나온 영상은 보인다)
                 rj["videos"] = [{k: v.get(k) for k in ("name", "w", "h", "dur", "fps", "size", "label", "took", "made_with")} for v in sc.get("videos") or [] if isinstance(v, dict) and VIDEO_MADE_RX.match(str(v.get("name") or ""))][:4]
                 rj["raw"] = str(sc.get("raw") or "")[:2000]            # 엔진이 적은 원문은 펼칠 때만
+                if isinstance(sc.get("slot_no"), dict):      # 결정 56: 고르신 모델로 못 뽑음 — 다음 말씀 「다른 모델로 뽑아 줘」 를 알아듣게
+                    rj["slot_no"] = {k: str(sc["slot_no"].get(k) or "")[:300] for k in ("key", "label", "why")}
             if fn == "comfy_edit":
                 # 8판: 글자 지키기 결과(「글자 ○줄은 원본 그대로 지켰어요」) · 막힘(글자 인식 준비 못 함·엔진)
                 if isinstance(sc.get("text_guard"), dict):
@@ -3084,7 +3090,7 @@ class App:
                 sp = specs.get(fn)
                 if sp is not None and self.v5_needs_card(sp):
                     urls = {str(a.get("url"))} if c.get("url_ok") else set()
-                    refuse, why, info = self.v5_prepare(cid, sp, a, urls)
+                    refuse, why, info = self.v5_prepare(cid, sp, self.whole.tool(cid, self.last_user_text(cid), sp, a), urls)
                 else:
                     refuse, why, info = "꺼져 있거나 없는 도구라 카드를 띄우지 않았습니다.", "off", None
             else:
@@ -4696,9 +4702,9 @@ class ToolHub:
             out["required"] = [r for r in sch["required"] if r in props]
         return out
 
-    @staticmethod
-    def ollama_tools(specs: dict) -> list:
-        return [{"type": "function", "function": {"name": s["fn"], "description": s["description"],
+    def ollama_tools(self, specs: dict) -> list:
+        """두뇌에게 보일 도구 설명. 확인 카드가 꺼져 있으면 「✅ 뒤에만」 을 지금 사실로(no_cards.tool_say)."""
+        return [{"type": "function", "function": {"name": s["fn"], "description": self.app.nocards.tool_say(s["description"]),
                                                   "parameters": s["schema"]}} for s in specs.values()]
 
     # ----- 상한 -----
@@ -5029,6 +5035,7 @@ ROUTES: list[tuple[str, str, str, bool]] = [
     ("PUT", r"/api/tools/([A-Za-z0-9_-]{1,80})", "api_tool_toggle", False),
     ("GET", r"/api/model-slot/(image|video)", "api_slot_get", False),      # 결정 46
     ("PUT", r"/api/model-slot/(image|video)", "api_slot_put", False),
+    ("POST", r"/api/conversations/(\d{1,18})/model-slot/(image|video)", "api_slot_get_parts", False),      # 결정 56 모델 칸의 「받기」
     ("POST", r"/api/mcp-servers", "api_mcp_add", False),
     ("DELETE", r"/api/mcp-servers/([A-Za-z0-9_:-]{1,80})", "api_mcp_delete", False),
     ("POST", r"/api/mcp-servers/(\d+)/check", "api_mcp_check", False),
@@ -5125,6 +5132,8 @@ def make_handler(app: App, admin: bool = False):
             if not path.startswith("/api/"):
                 path = "/static" if path != "/" else "/"
             path = re.sub(r"^/api/attachments/\d+/.*$", "/api/attachments/{id}/{name}", path)  # 사진 이름도 남기지 않음
+            if self.resp_status >= 500 or self.extra_log.get("err"):      # 56판: req 줄에는 시각이 없다 — 실패한 요청만 시각이 있는 줄을 따로
+                app.log("req_error", on=log_when.hide(re.sub(r"/\d+", "/{id}", path)), code=self.resp_status, why=self.extra_log.get("err") or "-")
             app.log("req", m=self.command, path=re.sub(r"/\d+", "/{id}", path), status=self.resp_status,
                     out=self.resp_bytes, ms=int((time.time() - self.t0) * 1000), local=int(self.is_local()),
                     **self.extra_log)
@@ -5734,7 +5743,7 @@ def make_handler(app: App, admin: bool = False):
             try:
                 rc, calls = self.stream_round(cid, stop, messages, think, tools_payload, state)
             except (OSError, http.client.HTTPException):
-                self.say_round(state, base, state["ko"].text)      # 끊겨도 화면 = 저장할 글
+                self.say_round(state, base, state["once"].see(state["ko"].text, True))      # 끊겨도 화면 = 저장할 글
                 raise
             f = state["ko"]
             if state.get("loop"):                       # 13판: 같은 말을 되풀이해 끊음 — 다시 묻지 않는다(도구를 이미 불렀으면 그 도구는 돈다)
@@ -5754,7 +5763,7 @@ def make_handler(app: App, admin: bool = False):
             self.say_round(state, base, rc)
             self.rewriting(state, True)
             try:
-                _t, calls = self.stream_round(cid, stop, messages + [{"role": "system", "content": ko_only.AGAIN + (ko_only.AGAIN_TOOLS if again else "")}], False, again, state)
+                _t, calls = self.stream_round(cid, stop, self.with_note(messages, ko_only.AGAIN + (ko_only.AGAIN_TOOLS if again else ""), tools_payload, again), False, again, state)
             except (OSError, http.client.HTTPException) as e:
                 failed = True
                 app.log("ko_again_error", err=type(e).__name__)
@@ -5800,19 +5809,23 @@ def make_handler(app: App, admin: bool = False):
             if echo:
                 echo.start()
             state["ko"] = ko
+            once = near_say.Once(state.get("ask", ""), state.get("before", ""), next((x for x in reversed(base) if x.strip()), ""))      # 56판: 이 답에 이미 쓴 단락을 글자 그대로 또 쓰면 둘째는 내보내지 않는다
+            if not redo:
+                state["once"] = once
             tally = state["raw"] = {"text": 0, "think": 0, "end": "", "same": False}      # 결정 45: 빈 답의 까닭을 셀 숫자(글은 남기지 않는다)
             if not redo:
                 state["shown"] = "" if state.get("hold") else "".join(base[:-1] if base[-1:] == ["\n\n"] else base)      # 띄운 줄은 다음 글과 함께 나간다
 
-            def show(ops):
+            def show(ops, end=False):
                 if redo or not ops and not ko.shown:
                     return
                 if dup.wait(ko.shown):                  # 바로 앞 말과 똑같이 가는 중 — 달라질 때까지 쥐고 있는다
                     state["content"] = base
                     return
-                now_ = "".join(base) + ko.shown
-                state["content"] = base + ([ko.shown] if ko.shown else [])
-                if echo and echo.wait(ko.shown):        # 저장할 글에는 있다 — 화면만 기다린다
+                new_ = once.see(ko.shown, end)
+                now_ = "".join(base) + new_
+                state["content"] = base + ([new_] if new_ else [])
+                if echo and echo.wait(new_):        # 저장할 글에는 있다 — 화면만 기다린다
                     return
                 if ko.lost:                             # 깨진 답 — 화면은 여기서 멈춰 두고 ask_round 가 한 번에 정리한다
                     return
@@ -5907,16 +5920,19 @@ def make_handler(app: App, admin: bool = False):
                         break
             finally:
                 last_ = ko.end()
+                said_ = once.see(ko.text, True)
+                if once.cut:
+                    app.log("say_twice", n=once.cut)
                 if echo:
-                    echo.hit = echo.same(ko.text) and bool(tally["end"]) and state["status"] == "done" and not (state["err"] or state.get("loop") or state.get("short") or state.get("cut") or ko.garbled() or stop.is_set())
+                    echo.hit = echo.same(said_) and bool(tally["end"]) and state["status"] == "done" and not (state["err"] or state.get("loop") or state.get("short") or state.get("cut") or ko.garbled() or stop.is_set())
                     if not echo.hit:
                         echo.free()                          # 다시 받을 것이 아니면 쥐고 있던 글을 지금 내보낸다
                     last_ = last_ or [("delta", "")]
-                show(last_)                                  # 쥐고 있던 끝 조각(멈춤·끊김이어도 저장할 글은 거른 글)
+                show(last_ or [("delta", "")], True)         # 쥐고 있던 끝 조각(멈춤·끊김이어도 저장할 글은 거른 글)
                 same = dup.same(ko.text)                     # 앞 말과 끝까지 같음 → 버림(화면에 나간 적 없음)
                 if not dup.free and not same and ko.shown:
                     dup.free = True
-                    show([("delta", "")])
+                    show([("delta", "")], True)
                 tally["same"] = same
                 if same:
                     app.log("say_same")
@@ -5932,7 +5948,27 @@ def make_handler(app: App, admin: bool = False):
                 with app.active_lock:
                     if cid in app.active:
                         app.active[cid]["sock"] = None
-            return "" if same else ko.text, calls
+            return "" if same else said_, calls
+
+        def with_note(self, messages, note, tools_was, tools_now) -> list:
+            """한 번 더 물을 때 보낼 것: 앞에 보낸 것 + 안내. 첫 물음이 자리를 거의 다 썼으면 안내만큼 넘쳐 두뇌가 받지 못한다(56판) — 그때만 첫 물음의 크기 안으로 줄인다."""
+            tail, rm = [{"role": "system", "content": note}], app.rooms
+            size = lambda ms, t: sum(len(str(m.get("content") or "").encode("utf-8")) + 24 + len(json.dumps(m.get("tool_calls") or "", ensure_ascii=False).encode("utf-8")) for m in ms) + len(json.dumps(t or "", ensure_ascii=False).encode("utf-8"))      # noqa: E731
+            most = lambda ms: sum(rm.heavy(str(m.get("content") or "")) + 8 for m in ms)      # noqa: E731
+            if max(size(messages + tail, tools_now) / 1.6, most(messages + tail) + (rm.heavy(json.dumps(tools_now, ensure_ascii=False)) if tools_now else 0)) + int(app.photos.opt("answer_tokens")) <= int(app.cfg["num_ctx"]):
+                return messages + tail
+            top = size(messages, tools_was)
+            out = near_say.squeeze_in(messages, lambda ms: size(ms + tail, tools_now) > top)
+            app.log("again_room", dropped=len(messages) - len(out), over=max(0, size(out + tail, tools_now) - top))
+            return out + tail
+
+        def stuck_say(self, cid, state) -> str:
+            """다시 물어도 같은 답일 때의 사실 한 줄 — 가까운 답들에 쓴 줄은 피하고, 다 썼으면 가장 오래전에 쓴 것."""
+            if state.get("pics"):
+                return near_say.STUCK_PIC
+            app.log("say_stuck")
+            last = "\n".join(r_["content"] for r_ in reversed(app.db.q("SELECT content FROM messages WHERE conv_id=? AND role='assistant' ORDER BY id DESC LIMIT 12", (cid,))))
+            return min(near_say.STUCK, key=lambda x: last.rfind(x))
 
         def echo_round(self, cid, stop, messages, tools_payload, state, base, rc, calls, ran):
             """48판·50판: 앞에서 한 말을 또 했으면 딱 한 번만 다시 받는다(생각 끔). 제안을 또 하면 그 묶음만 빼고, 남는 말이 없으면 까닭 한 줄. 보통 답은 빼지 않는다(part_say 머리글)."""
@@ -5947,14 +5983,16 @@ def make_handler(app: App, admin: bool = False):
             none_ = part_say.RAN if ran else (part_say.NOT_DONE if tools_payload else part_say.NO_TOOL) if yes else part_say.LATE if echo.late else part_say.EMPTY
             if calls or echo.done or ran and offer and echo.cut(rc):      # 도구를 불렀으면 그 도구가 답이다 · 도구가 돈 뒤 새 말이 있으면 또 묻지 않는다 · 두 번 다시 묻지 않는다
                 new = echo.cut(rc) or ("" if calls else none_) if offer else rc
+                if echo.done and not calls and k_ in ("plain", "near") and echo.stuck(rc):
+                    new = self.stuck_say(cid, state)
                 app.log("say_echo", new=int(bool(new)), tool=len(calls), again=0)
                 return self.say_round(state, base, new), calls
             echo.done, t0_ = True, time.time()
             tools_ = None if ran else tools_payload           # 이미 도구가 돈 말씀이면 도구 없이 — 같은 일이 두 번 돌지 않게
-            note_ = echo_say.NOTE if k_ == "plain" and echo_say.Echo.same(echo, rc) else part_say.YES_AGAIN if yes else part_say.NOTE
+            note_ = near_say.NOTE if k_ == "near" else echo_say.NOTE if k_ == "plain" and echo_say.Echo.same(echo, rc) else part_say.YES_AGAIN if yes else part_say.NOTE
             state["redo"], calls2, bad = True, [], False
             try:
-                _t, calls2 = self.stream_round(cid, stop, echo.fold(messages, rc) + [{"role": "system", "content": note_}], False, tools_, state)
+                _t, calls2 = self.stream_round(cid, stop, self.with_note(echo.fold(messages, rc), note_, tools_payload, tools_), False, tools_, state)
             except (OSError, http.client.HTTPException) as e:
                 bad = True
                 app.log("say_echo_error", err=type(e).__name__)
@@ -5962,28 +6000,30 @@ def make_handler(app: App, admin: bool = False):
                     state["status"] = "stopped"
             finally:
                 state.pop("redo", None)
-            f = state["ko"]
+            f, fit_ = state["ko"], near_say.Once(state.get("ask", ""), state.get("before", ""), next((x for x in reversed(base) if x.strip()), ""))
             short_ = state.pop("short", False) and not (f.text.strip() and not echo.kind(f.text))      # 끝이 끊겼어도 새로 온 글이면 살린다
             bad = bad or bool(state["err"] or state["status"] == "stopped" or state.pop("loop", None) or short_) or f.garbled()
             state["err"] = None
             calls2 = [] if bad or not tools_ else calls2
-            got = "" if bad else f.text.strip("\n")
+            got = "" if bad else fit_.see(f.text, True).strip("\n")
             k2 = echo.kind(got) if got.strip() else ""
-            keep = k_ in ("plain", "promise")                 # 보통 답은 빼지 않는다 — 다시 받지 못했거나 또 같으면 처음 답 그대로(48판)
+            keep = k_ in ("plain", "near", "promise")              # 보통 답은 빼지 않는다 — 다시 받지 못했거나 또 같으면 처음 답 그대로(48판)
             if k2 == "offer":
                 new = echo.cut(got) or ("" if calls2 else none_)
             elif k2 == "promise" and not calls2:              # 하겠다는 말은 지우지 않고 사실만 덧붙인다
                 new = got.strip() + "\n\n" + part_say.NOT_YET
             elif k2 == "yes" and not calls2:
                 new = none_
-            elif k2 == "plain":
-                new = rc if keep else got
+            elif k2 in ("plain", "near"):
+                new = self.stuck_say(cid, state) if not calls2 and echo.stuck(got) else rc if keep else got
             else:
                 new = got
             if not new.strip() and not calls2:
                 new = rc if keep else echo.cut(rc) if offer else ""
                 new = new or ("" if state["status"] == "stopped" else part_say.RAN if ran else part_say.NO_BRAIN)
-            if calls2 and k_ == "plain":
+            if not calls2 and new == rc and state["status"] != "stopped" and rc.strip() in echo.must:      # 새로 받지 못했어도 앱이 이미 멈춘 답은 내지 않는다
+                new = self.stuck_say(cid, state)
+            if calls2 and k_ in ("plain", "near") and rc.strip() not in echo.must:
                 state["echo_first"] = rc                      # 도구를 부르고 나서 끝내 빈 답이면 이것이라도
             app.log("say_echo", new=int(bool(got.strip())), tool=len(calls2), ms=int((time.time() - t0_) * 1000), yes=int(yes))
             return self.say_round(state, base, new), calls2
@@ -6130,7 +6170,8 @@ def make_handler(app: App, admin: bool = False):
                 return want <= 0 or min(a, b) >= want
 
             def soft(pay):
-                return soft0(pay) if floor(pay, 0 if len(pay) == len(cand) else 200) else -1      # 200 = 접은 묶음을 펼치는 도구 하나의 실제 크기쯤
+                # 모델 고르는 도구는 앱의 끝 한도(hard) 안에서만 싣는다 — 늘 실리는 안내의 몫을 더해 준 평소 한도가 그 끝을 넘으면, 단서 없는 묶음부터 접어 그 도구의 자리를 남긴다
+                return (min(soft0(pay), app.hard_budget()) if slot_ else soft0(pay)) if floor(pay, 0 if len(pay) == len(cand) else 200) else -1      # 200 = 접은 묶음을 펼치는 도구 하나의 실제 크기쯤
             wish = [lambda pay, more=0: keeps(pay, more) and floor(pay, 200 if more else 0, True), keeps] if past else []
             plain_cand, hot_r, hot = cand, None, bool(early) and (sc.get("browser_hands", 0) >= 4 or "browser_hands" in before["groups"])      # 52판: 크롬 이야기 중이면 누르기·입력까지 한 묶음으로 — 단서 없는 다른 묶음보다 먼저 싣는다. 단서 있는 것이 하나라도 밀리면 열기·보기만으로 다시 고른다
             lim = app.hard_budget() - max(0, 1500 - x)      # 누르기·입력을 얹을 때는 도구 결과가 들어올 자리를 남긴다(그 자리까지 쓰면 다음 차례에 말씀이 잘린다)
@@ -6253,20 +6294,22 @@ def make_handler(app: App, admin: bool = False):
                 extra_["subject"] = subject.strip()[:20]      # 7판 r2: 모델이 정한 그림 주인공(person·product·landscape·other)
             # 11판: 비율은 사용자 말씀이 먼저(모델이 칸을 비워도 붙는다). 「다시·한 장 더」 면 바로 앞 그림의 비율을 잇는다
             opts, last = opts or {}, self.last_image_chip(cid)
+            said_, text = text, app.slots.again(cid, text)      # 결정 56: 「다른 모델로 그려 줘」 — 못 그렸던 말씀의 구도 · 비율을 잃지 않게
             force_ = bool(LORA_FORCE_RX.search(text) or (last.get("loras_off") and LORA_YES_RX.search(text)))
             again = bool(REDO_RX.search(text) or force_ or re.search(r"한\s*장\s*더", text))
             ratio = image_flow.pick_ratio(text, opts.get("aspect_ratio"), str(last.get("ratio") or "") if again else "")
             if ratio:
                 extra_["aspect_ratio"] = ratio
-                if again and not opts.get("aspect_ratio") and last.get("ratio") and not slot_pick.ci.shot.frame_in(text):
-                    extra_["_keep_ratio"] = True      # 55a판: 「다시 그려줘」 는 바로 앞 그림의 비율 그대로
             if opts.get("loras"):
                 extra_["loras"] = opts["loras"]
             if opts.get("lora_force") is True or force_:
                 extra_["lora_force"] = True
                 if not opts.get("loras") and last.get("loras_ask"):      # 「그래도 걸어」 한마디 — 앞에서 고르신 것을 고르신 차례대로 3개까지
                     extra_["loras"] = last["loras_ask"]
-            extra_.update(app.slots.args("image", text, cid))      # 결정 46: 고르신 그림 모델(없으면 「알아서」)
+            extra_.update(app.slots.args("image", said_))      # 결정 46: 고르신 그림 모델(없으면 「알아서」)
+            if text != said_:
+                extra_["_say"] = text[:600]
+            extra_.update(app.whole.args(cid, text, extra_, opts))      # 56판: 앞에서 말씀하신 구도 이어 가기
             told = json.loads(app.db.get("lora_unsure_told", "") or "[]")
             if extra_.get("loras"):
                 extra_["_told"] = told
@@ -6320,7 +6363,7 @@ def make_handler(app: App, admin: bool = False):
                 subject = sub_ or subject
             kspec = specs.get("text_to_image")
             if app.paid.asked("kling") and (photo or not from_model) and kspec is not None and app.v5_needs_card(kspec):
-                refuse, why, info = app.v5_prepare(cid, kspec, {"prompt": prompt})
+                refuse, why, info = app.v5_prepare(cid, kspec, app.whole.tool(cid, text, kspec, {"prompt": prompt}))
                 if not refuse:
                     try:
                         hid = app.hand_create(cid, info, outside)
@@ -6348,14 +6391,18 @@ def make_handler(app: App, admin: bool = False):
             photo_wf = bool(pw) and os.path.isfile(pw)
             if photo and not photo_wf and not out["note"]:
                 out["note"] = " (실사 체크포인트가 설정에 없어 기본 그림체로 그렸어요)"
+            if state.get("slot_no") and state["slot_no"]["key"] == app.slots.state("image")["pick"] and not fixed:      # 결정 56: 이번 답에서 이미 못 그린 모델 — 두뇌가 또 불러도 다시 돌리지 않는다
+                out["reason"] = "고르신 모델로는 지금 그릴 수 없습니다. 까닭은 아래에 적었습니다"
+                self.image_tool_msg(extra_msgs, "comfy_image", prompt, "방금과 같은 까닭으로 그리지 않았습니다. 까닭은 앱이 화면에 이미 적었습니다. 다시 부르지 말고 답을 끝낸다.", from_model)
+                return out
             tid, busy_video = len(chips) + 1, app.video.running()
             if state["client_ok"]:      # 12판: 엔진은 하나씩 한다 — 영상이 도는 중이면 「영상 다음 차례입니다」 한 줄만
-                state["client_ok"] = self.sse({"type": "tool_start", "id": tid, "tool": spec["group"], "label": "영상 다음 차례입니다" if busy_video else spec["busy"]})
+                state["client_ok"] = self.sse({"type": "tool_start", "id": tid, "tool": spec["group"], "label": "영상 다음 차례입니다" if busy_video else app.nocards.say(spec["busy"])})
             no_ = "" if fixed else app.slots.on_draw("image", text, not from_model)      # 결정 46: 말로 고르신 그림 모델
             if no_:
                 self.put_chips([{"type": "notice", "text": no_[:300]}], chips, state)
             extra_, told, n_img = self.image_args(cid, text, photo and photo_wf, subject, count, opts)
-            drawn_ = sum(len(c_["images"]) for c_ in chips if isinstance(c_, dict) and c_.get("type") == "tool_result" and c_.get("tool") == spec["group"] and c_.get("images"))
+            drawn_ = sum(len(c_["images"]) for c_ in chips if isinstance(c_, dict) and c_.get("type") == "tool_result" and c_.get("tool") == spec["group"] and c_.get("images") and not c_.get("redo"))
             if drawn_:
                 extra_["_nth"] = drawn_                # 49판: 「하나는 전신, 하나는 클로즈업」 — 이번 말씀의 몇 번째 그림인지
             if fixed:                                  # 결정 13: 카드에 보인 그대로 — 말씀·앞 그림으로 다시 셈하지 않는다
@@ -6381,7 +6428,10 @@ def make_handler(app: App, admin: bool = False):
             chip = {"type": "tool_result", "id": tid, "tool": spec["group"], "ok": res["ok"], "label": spec["label"],
                     "summary": res["summary"], "sources": res["sources"], "images": res["images"]}
             sc_ = res.get("sc") or {}
-            app.slots.fell("image", sc_, extra_.get("_pick") or "")
+            no_ = sc_.get("slot_no") if isinstance(sc_.get("slot_no"), dict) else None
+            app.slots.fell("image", sc_ if no_ or res["images"] else {}, extra_.get("_pick") or "")
+            if no_:
+                chip["quiet"] = 1      # 결정 56: 까닭은 답 글 한 줄이 말한다 — 붉은 표시를 따로 띄우지 않는다
             if res["images"]:
                 if sc_.get("made_with"):
                     chip["made_with"] = str(sc_["made_with"])[:120]      # 결정 46: 그림 아래 「무엇으로 그렸나」 한 줄
@@ -6404,16 +6454,69 @@ def make_handler(app: App, admin: bool = False):
                 chips.append(dict({"type": "notice", "text": n_[:300]}, **({"more": f_[:2000]} if f_ else {})))
                 if state["client_ok"]:
                     state["client_ok"] = self.sse(chips[-1])
-            if res["ok"] and res["images"]:
+            if no_:      # 결정 56: 고르신 모델로 못 그렸다 — 까닭과 「받기」 · 「다른 모델로 그리기」
+                state["slot_no"] = dict(no_, key=extra_.get("_pick"))
+                state["slot_tell"] = no_
+                self.put_chips(app.slots.said_no(no_), chips, state)
+                out["reason"] = "고르신 모델로는 지금 그릴 수 없습니다. 까닭은 아래에 적었습니다"
+            elif res["ok"] and res["images"]:
                 out["attached"] = True
                 app.cuts.drew(cid, res["images"])
             else:
                 out["reason"] = res["summary"] if res["summary"] and res["summary"] != "결과 받음" else "그림 도구가 그림을 돌려주지 않았어요"
                 if busy_video and app.video.running():
                     out["reason"] = "영상을 아직 뽑는 중이에요. 영상이 끝난 뒤 다시 말씀해 주세요."
+            more_ = "" if not out["attached"] else self.whole_body(cid, spec, prompt, extra_, res, chips, state, stop)
             self.image_tool_msg(extra_msgs, "comfy_image", prompt,
-                                (res["text"] if out["attached"] else f"그림이 나오지 않았습니다: {out['reason']}") + out["note"], from_model)
+                                (res["text"] + more_ if out["attached"] or no_ else f"그림이 나오지 않았습니다: {out['reason']}") + out["note"], from_model)
             return out
+
+        def whole_body(self, cid, spec, prompt, extra, res, chips, state, stop) -> str:
+            """56판: 전신이라고 하신 그림이 정말 전신인지 재고, 아니면 한 번만 스스로 다시 그린다(첫 그림도 그대로 둔다). 돌려줌: 두뇌에게 덧붙일 사실 한 줄."""
+            sc, say = res.get("sc") or {}, lambda t: self.put_chips([{"type": "notice", "text": t}], chips, state)
+            names = [str(x).rsplit("/", 1)[-1] for x in res["images"]]
+            at = [i for i, ok in enumerate((sc.get("stand") or [])[:len(names)]) if ok]
+            if not at or app.cuts.here(cid) or stop.is_set():
+                return ""
+            away = bool(app.engines.outside())      # 바깥 엔진에는 카드에 적힌 것만 보낸다 — 재지도 다시 그리지도 않고, 재지 못했다고만
+            seen = {i: None if away else app.whole.look(names[i], sc.get("adult") is not False)[0] for i in at}
+            bad = [i for i in at if seen[i] is False]
+            if not bad:
+                if all(v is not None for v in seen.values()):
+                    return " 앱이 재 보니 머리부터 발끝까지 들어와 있습니다."
+                told_ = any(c.get("text") == full_look.BLIND for c in chips)
+                if not app.whole.blind_said(cid) and not told_:
+                    say(full_look.BLIND)
+                    told_ = True
+                state.setdefault("whole", ("" if told_ else full_look.BLIND, False))      # 이 답에 알림이 떴으면 같은 말을 두 번 하지 않는다
+                return " 전신이 다 들어왔는지는 재지 못했습니다. 다 들어왔다고 말하지 마세요."
+            state["whole"] = (full_look.ONCE, True)      # 잰 결과는 답 자리 맨 앞에(답 끝에서 say_truth.whole)
+            if stop.is_set():
+                return " 전신이 다 들어오지 않았습니다."
+            tid = len(chips) + 1
+            if state["client_ok"]:
+                state["client_ok"] = self.sse({"type": "tool_start", "id": tid, "tool": spec["group"], "label": "전신이 덜 들어와 한 번 더 그리는 중"})
+            app.drawing[cid] = (now(), len(bad), 1)
+            try:
+                again = app.hub.run(spec, dict({k: v for k, v in extra.items() if k not in ("count", "_seed")}, prompt=prompt, count=len(bad), _nth=int(extra.get("_nth") or 0) + bad[0], _more=True), stop)
+            finally:
+                app.drawing.pop(cid, None)
+            if not again["ok"] or not again["images"]:
+                if not stop.is_set():
+                    state["whole"] = ("전신이 다 들어오지 않아 한 번 더 그리려 했지만 나오지 않았습니다. 까닭: " + str(again["summary"])[:80], True)
+                return " 전신이 다 들어오지 않았고, 한 번 더 그린 것은 나오지 않았습니다. 앱이 답 맨 앞에 그 말을 적습니다. 다르게 말하지 마세요."
+            s2 = again.get("sc") or {}
+            two = [app.whole.look(str(x).rsplit("/", 1)[-1], sc.get("adult") is not False)[0] for x in again["images"]]
+            good = all(v is True for v in two)
+            self.put_chips([dict({"type": "tool_result", "id": tid, "tool": spec["group"], "ok": True, "label": spec["label"], "summary": again["summary"], "sources": [], "images": again["images"], "redo": True, "good": good,
+                                  "ratio": str(s2.get("ratio") or ""), "image_sizes": [app.image_wh(x) for x in again["images"]]}, **({"made_with": str(s2["made_with"])[:120]} if s2.get("made_with") else {}))], chips, state)
+            if good:
+                state.pop("whole", None)
+                say(full_look.SECOND)
+                return " " + full_look.SECOND + " 화면에 이 말이 이미 보이니 다시 하지 마세요."
+            line = full_look.TWICE if False in two else full_look.UNSURE
+            state["whole"] = (line, True)
+            return " " + line + " 앱이 답 맨 앞에 이 말을 적습니다. 되풀이하지 말고, 전신이 나왔다고 말하지 마세요."
 
         def last_image_chip(self, cid) -> dict:
             """바로 앞 답에 붙은 그림 칩(비율·LoRA 를 이어 쓰려고). 없으면 {}."""
@@ -6453,12 +6556,27 @@ def make_handler(app: App, admin: bool = False):
             if new != c[k:]:
                 self.say_round(state, c[:k], "".join(new).strip())
 
+        def slot_say(self, cid, chips, state) -> bool:
+            """결정 56: 고르신 모델로 못 만든 까닭은 앱이 한 줄로 — 두뇌가 같은 말을 또 하지 않게. 다른 것이 나왔으면 답 글은 두고 한 줄만 붙인다."""
+            no_ = state.pop("slot_tell", None)
+            if not no_:
+                return False
+            if any(c.get("images") for c in chips if isinstance(c, dict)):
+                self.put_chips([{"type": "notice", "text": app.slots.line_no(no_)}], chips, state)
+                return False
+            self.say_round(state, [], app.slots.say_no(cid, no_, "".join(state["content"])))
+            if state.get("hold") and state["client_ok"]:
+                state["client_ok"] = self.sse({"type": "delta", "t": "".join(state["content"])})
+            return True
+
         def image_truth(self, cid, text, specs, chips, state, extra_msgs, outside, stop, img, img_intent, img_photo, force_img):
             """답을 내보내기 전 사실 확인(거짓 완료 0). 그림이 실제로 붙지 않았는데 「그렸/만들었/나왔」류 말이 있으면
             그림 도구를 한 번 실제로 부르고, 그래도 안 되면 「그림이 안 나왔어요, 이유: ○○」 한 줄로 바꾼다."""
             if state["status"] == "stopped" or state["err"] or state.get("loop"):
                 if state.get("hold") and state["client_ok"] and state["content"]:
                     state["client_ok"] = self.sse({"type": "delta", "t": "".join(state["content"])})
+                return
+            if self.slot_say(cid, chips, state):
                 return
             full = "".join(state["content"])
             attached = any(c.get("type") == "tool_result" and c.get("images") for c in chips)
@@ -6473,6 +6591,8 @@ def make_handler(app: App, admin: bool = False):
                 if not img["tried"] and not stop.is_set():
                     r_ = self.server_image(cid, text, specs, chips, state, extra_msgs, outside, stop, photo=img_photo)
                     img.update(tried=True, fail=r_["reason"])
+                    if self.slot_say(cid, chips, state):
+                        return
                     if r_["attached"]:
                         fixed = "그림 나왔어요." + r_["note"]
                     elif r_["card"]:
@@ -6483,15 +6603,20 @@ def make_handler(app: App, admin: bool = False):
                 app.log("image_truth_fix", attached=int(attached), tried=int(img["tried"]))
                 full = fixed = app.nocards.say(fixed)
                 state["content"] = [full]
+            told_ = state.pop("whole", None) if attached else None      # 56판: 그림을 재 본 결과가 답보다 먼저, 어긋나는 말은 남지 않게
+            if told_:
+                full = self.say_round(state, [], say_truth.whole(full, *told_))
             if state.get("hold") and state["client_ok"] and full:
                 state["client_ok"] = self.sse({"type": "delta", "t": full})
+                if told_:
+                    state["hold"], state["shown"] = False, full      # 재 본 결과를 앞에 붙인 답은 뒤에 앱 기록 줄이 붙으면 화면의 글도 같이 바뀌게(다른 답은 하던 대로)
 
         def video_offer(self, text, specs, chips, state, stop):
             """영상을 부탁하셨는데 이번 차례에 생긴 카드가 하나도 없다 → 답 글은 그대로 두고 그 밑에 안내 한 줄(「지금 만들기」)만. 두뇌가 불렀지만 시작되지 않았으면 까닭과 함께.
             여기서는 엔진도 두뇌도 부르지 않는다."""
             why = state.get("video_why")
             if state["status"] != "done" or state["err"] or stop.is_set() or "comfy_video" not in specs or not (why or video_maker.asks_video(text)) \
-                    or any(c.get("type") == "hand" or c.get("refused") for c in chips):
+                    or any(c.get("type") == "hand" or c.get("refused") or c.get("slot") == "video" for c in chips):
                 return
             if why == video_maker.NEED_IMAGE and any(c.get("images") for c in chips):
                 why = None                      # 그 뒤에 그림이 나왔다 — 이제 누르시면 된다
@@ -6669,6 +6794,10 @@ def make_handler(app: App, admin: bool = False):
             state["pic_mode"] = "on" if state["force_img"] else video_maker.picture_mode(text, called=True)
             r_ = app.video.start(cid, text, args, chips, state["device"], outside, state.setdefault("video_seen", {}))
             state["video_why"] = r_["why"]
+            if r_.get("slot_no"):
+                state["video_why"] = None
+                state["slot_tell"] = r_["slot_no"]
+                self.put_chips(app.slots.said_no(r_["slot_no"]), chips, state)
             for hid in r_["hands"] + r_["cards"]:
                 chips.append({"type": "hand", "hand_id": hid})
                 if state["client_ok"]:
@@ -6966,13 +7095,21 @@ def make_handler(app: App, admin: bool = False):
                     specs = {k: v for k, v in specs.items() if k not in browser_site.BROWSER_FNS}      # 모델 찾기에는 크롬을 아예 열지 않는다
                 state["said"] = [app.models.last_say(cid)] if not b_only and app.browser.waiting(cid) else []
                 if not (b_only or picked or resume or state["said"]):      # 48판: 바로 앞 답·바로 앞 말씀
-                    e_ = [(r_["id"], r_["content"]) for r_ in app.db.q("SELECT id, content FROM messages WHERE conv_id=? AND role='assistant' AND id<? AND content<>'' AND content NOT LIKE '[손 작업 결과%' ORDER BY id DESC LIMIT 30", (cid, user_id))]
-                    e_ = part_say.real(e_)
+                    raw_ = lambda c_, top_: [(r_["id"], r_["content"], r_["q"], r_["pic"]) for r_ in app.db.q("SELECT id, content, tools LIKE '%/api/images/%' pic, (SELECT u.content FROM messages u WHERE u.conv_id=m.conv_id AND u.role='user' AND u.id<m.id ORDER BY u.id DESC LIMIT 1) q FROM messages m "      # noqa: E731
+                                                                                                                             "WHERE conv_id=? AND role='assistant' AND id<? AND content<>'' AND content NOT LIKE '[손 작업 결과%' ORDER BY id DESC LIMIT 30", (c_, top_))]
+                    was_ = lambda c_, top_: part_say.real(raw_(c_, top_), part_say.FAR)      # noqa: E731
+                    far_ = was_(cid, user_id)      # 56판: 두 판 넘게 앞의 답까지
+                    e_ = far_
+                    for c_ in app.rooms.chain(cid)[1:4] if len(far_) < part_say.FAR else ():      # 새 방으로 옮긴 뒤에도 앞 방에서 드린 답까지(제안·허락은 이 방 것만)
+                        far_ = (far_ + was_(c_, 2 ** 62))[:part_say.FAR]
+                    e_ = [x_[:2] for x_ in e_[:3]]
                     o_ = e_[0][0] if e_ else 0      # 허락은 바로 앞 제안에만: 그 뒤 다른 말씀이나 이미 돈 도구가 있으면 아니다
-                    state["echo"] = part_say.Talk([x_[1] for x_ in e_], text, pu_["content"] if pu_ else "",
+                    state["echo"] = part_say.Talk([x_[1] for x_ in e_], text, pu_["content"] if pu_ else far_[0][2] or "" if far_ else "",
                                                   [r_["content"] for r_ in app.db.q("SELECT content FROM messages WHERE conv_id=? AND role='user' AND id>? AND id<?", (cid, o_, user_id))],
-                                                  bool(app.db.one("SELECT 1 FROM messages WHERE conv_id=? AND role='assistant' AND id>? AND id<? AND (tools LIKE '%\"tool_result\"%' OR tools LIKE '%\"hand%' OR content LIKE '[손 작업 결과%')", (cid, o_, user_id))))      # 50판: 일부만 같은 답 · 허락 뒤 또 제안
+                                                  bool(app.db.one("SELECT 1 FROM messages WHERE conv_id=? AND role='assistant' AND id>? AND id<? AND (tools LIKE '%\"tool_result\"%' OR tools LIKE '%\"hand%' OR content LIKE '[손 작업 결과%')", (cid, o_, user_id))),
+                                                  olds=[(x_[2] or "", x_[1], x_[3]) for x_ in far_], halted=part_say.stopped(raw_(cid, user_id)))      # 50판: 일부만 같은 답 · 허락 뒤 또 제안
                     state["echo"].rows = e_
+                    state["before"] = pu_["content"] if pu_ else ""
                 bro_on = "browser_open" in specs and specs["browser_open"]["row"] is None
                 bro_live = bro_on and app.browser.active(cid)
                 task_on = "pc_run" in specs and specs["pc_run"]["row"] is None or bool(app.cuts.here(cid))   # 6판 끝까지 하기 고리(손 도구가 켜졌을 때)
@@ -7052,7 +7189,7 @@ def make_handler(app: App, admin: bool = False):
                 prev_a = app.db.one("SELECT tools FROM messages WHERE conv_id=? AND role='assistant' AND id<? "
                                     "ORDER BY id DESC LIMIT 1", (cid, user_id))
                 prev_img = bool(prev_a and "/api/images/" in (prev_a["tools"] or ""))
-                img_intent = not picked and bool(IMAGE_ASK_RX.search(text) or (prev_img and (REDO_RX.search(text) or image_flow.only_ratio(text))))
+                img_intent = not picked and bool(IMAGE_ASK_RX.search(text) or (prev_img and (REDO_RX.search(text) or image_flow.only_ratio(text) or full_look.shot.frame_in(text))))      # 56판: 그림 다음의 「전신이라니까」 도 그림 부탁이다
                 img_photo = bool(PHOTO_RX.search(text))
                 force_img = bool(body.get("force_image")) and ("comfy_image" in specs or "text_to_image" in specs)
                 state["hold"] = img_intent or force_img
@@ -7142,7 +7279,7 @@ def make_handler(app: App, admin: bool = False):
                         paid_say = app.paid.more(specs, r_["text"])
                         if paid_say:
                             self.put_chips([{"type": "notice", "text": paid_say}], chips, state)
-                        now_msgs.append({"role": "user", "content": say_queue.MID + trim_back_to(r_["text"], max(400, int(app.budget() * 0.2)))})
+                        now_msgs.append({"role": "user", "content": app.nocards.tool_say(say_queue.MID) + trim_back_to(r_["text"], max(400, int(app.budget() * 0.2)))})
                         self.put_chips([{"type": "said_now", "text": r_["text"][:4000], "qid": r_["id"], "at": len("".join(state["content"]).rstrip())}] + app.memo.hear(r_["text"], "".join(state["content"]), text), chips, state)
                     if now_msgs:
                         messages = (messages if specs else base_msgs + extra_msgs) + now_msgs
@@ -7159,7 +7296,9 @@ def make_handler(app: App, admin: bool = False):
                             state["content"].append("\n\n")
                         messages = app.photos.keep_room(messages, tools_payload)      # 답 쓸 자리(photo.answer_tokens)를 언제나 남긴다
                         if bro_live or bro_steps or state.get("hold") and (force_img or tstat["calls"] or not (state.get("echo") and state["echo"].plans)):      # 크롬 손과 그림 답은 제 고리가 본다(50판: 그림 부탁에 도구 없이 제안만 또 하는 것은 여기서)
-                            state["echo"] = None
+                            if state.get("echo"):      # 56판: 앞에 드린 보통 답을 또 하는 것은 여기서도 본다
+                                state["pics"] = any(c_.get("images") for c_ in chips if isinstance(c_, dict))
+                                state["echo"].calm(state["pics"])
                         yes_ = bool(state.get("echo")) and state["echo"].yes and not tstat["calls"]
                         if yes_ and messages[-1].get("content") != part_say.YES:      # 50판: 「응」 — 허락받은 일을 지금
                             messages = messages + [{"role": "system", "content": part_say.YES}]
@@ -7371,6 +7510,7 @@ def make_handler(app: App, admin: bool = False):
                             if no_:                      # 받지 말라고 직접 말씀하셨다
                                 extra_msgs.append({"role": "tool", "tool_name": fn, "content": wrap_tool_text("안내", no_)})
                                 continue
+                        args = app.whole.tool(cid, text, spec, args)      # 56판: 연결한 그림 도구에도 말씀하신 구도를
                         spec, args = app.selfx.as_hand(spec, args)      # 만든 도구 중 ✅ 가 필요한 것 → 손 카드 my_tool
                         is_v5card = app.v5_needs_card(spec)
                         if spec is not None and ((spec["fn"] in HAND_FNS and spec["row"] is None and not model_ops.read_only(fn, args)) or is_v5card):
@@ -7516,7 +7656,7 @@ def make_handler(app: App, admin: bool = False):
                         tid = len(chips) + 1
                         if state["client_ok"]:
                             state["client_ok"] = self.sse({"type": "tool_start", "id": tid, "tool": spec["group"],
-                                                           "label": "영상 다음 차례입니다" if spec["fn"] == "comfy_image" and app.video.running() else spec["busy"]})
+                                                           "label": "영상 다음 차례입니다" if spec["fn"] == "comfy_image" and app.video.running() else app.nocards.say(spec["busy"])})
                         if spec["row"] is None and spec["fn"] == "comfy_image":
                             # 7판 r1: ComfyUI 한 답 1장 상한·「더 부르지 말고」 글 걷음(로컬 0원) — 부른 만큼 그린다
                             r_ = self.server_image(cid, text, specs, chips, state, extra_msgs, conv_outside or outside_in, stop,
@@ -7706,6 +7846,8 @@ def make_handler(app: App, admin: bool = False):
                 status, err = state["status"], state["err"]
                 if err and status != "stopped" and state.get("echo_first") and not "".join(state["content"]).strip():      # 다시 받다 부른 도구 뒤에 엔진이 끊김
                     self.say_round(state, [], state["echo_first"])
+                if state.get("whole") and state["whole"][1]:      # 답이 끝까지 가지 못한 때(멈춤 · 끊김)에는 그림 밑 알림으로
+                    self.put_chips([{"type": "notice", "text": state.pop("whole")[0]}], chips, state)
                 full = "".join(state["content"])
                 think_txt = "".join(state["thinking"])
                 if app.browser.secrets:        # 9판: 비밀번호 칸에 넣은 값은 답·생각 글에도 원문으로 저장하지 않음
@@ -7903,6 +8045,19 @@ def make_handler(app: App, admin: bool = False):
                 raise HTTPError(404, "not_in_folder")
             app.slots.put(kind, **want)
             self.send_json(200, app.slots.public(kind))
+
+        def api_slot_get_parts(self, ctx, cid, kind):
+            """모델 칸의 「받기」 — 필요한 파일을 기존 「모델 받기」 카드로(확인 카드를 끄셨으면 그 규칙대로 바로 시작한다)."""
+            if not self.can_approve(ctx):
+                raise HTTPError(401, "unauthorized")
+            c, b = self.get_conv(cid), self.read_json()
+            if not app.hub.enabled("comfy_hands"):
+                return self.send_json(200, {"text": model_pick.OFF, "msg": None, "hands": {}})
+            app.flag.activity("hand")
+            r_ = app.slots.get(c["id"], kind, str(b.get("key") or "")[:300])
+            mid = app.db.x("INSERT INTO messages(conv_id,role,content,status,created_at,tools) VALUES(?,?,?,?,?,?)",
+                           (c["id"], "assistant", r_["text"], "done", now(), json.dumps(r_["chips"], ensure_ascii=False))) if r_["new"] else None
+            self.send_json(200, {"text": app.nocards.say(r_["text"]), "msg": self.msg_out(mid), "hands": self.cards_of(r_["hands"])})
 
         def require_admin(self):
             """추가 MCP 서버 다루기(추가·삭제·도구 목록 받기·추가 도구 켜기)는 메인 PC 관리 포트(8091) 화면에서만.

@@ -773,6 +773,7 @@
   }
   // ---------------- 결정 46 「그림 모델 · 영상 모델」 고르는 칸 ----------------
   const SLOT_KO = { image: "그림 모델", video: "영상 모델" };
+  const slotSay = (ok) => ok === true ? "됨" : ok === false ? "안 됨" : "확인 전";
   function slotChip(kind) {
     const now = (S.slots && S.slots[kind]) || {}, b = document.createElement("button");
     b.type = "button"; b.className = "tool-toggle slot-chip"; b.dataset.slot = kind;
@@ -783,14 +784,61 @@
     const nm = document.createElement("span"); nm.append(kind === "video" ? "영상" : "그림", Object.assign(document.createElement("i"), { textContent: " 모델" })); inn.append(nm);
     if (now.label) b.classList.add("is-set");
     inn.append(Object.assign(document.createElement("small"), { textContent: now.label || "알아서" }));
+    if (now.pick) {      // 결정 56: 고르신 모델로 지금 그릴 수 있나
+      const m = slotSay(now.ok), lamp = Object.assign(document.createElement("em"), { className: "slot-lamp" });      // 좁은 칸에는 점 하나, 말은 읽어 주는 이름에
+      lamp.setAttribute("aria-hidden", "true"); inn.append(lamp);
+      b.classList.toggle("no-go", now.ok === false); b.classList.toggle("not-yet", m === "확인 전"); b.title += ` (${m})`; b.setAttribute("aria-label", b.getAttribute("aria-label") + `, ${m}`);
+      if (now.ok === "look") slotLook(kind);
+    }
     b.append(inn);
     b.addEventListener("click", () => { if (!S.tools || !S.slots) { toolsTry = 0; loadTools(); } openSlots(kind); });
     return b;
   }
-  let slotKind = "";
+  // 고르신 것을 아직 안 본 채 창이 열렸으면 한 번 본다. 받는 중이면 다 받을 때까지 스스로 다시 본다
+  const slotWait = {};
+  function slotLook(kind, ms = 0) {
+    if (slotWait[kind]) { if (ms) return; clearTimeout(slotWait[kind]); }
+    slotWait[kind] = setTimeout(async () => {
+      let r = null;
+      try { r = await api("GET", `/api/model-slot/${kind}`); } catch (e) { r = null; }
+      slotWait[kind] = 0;
+      if (r) slotSeen(kind, r);
+    }, ms);
+  }
+  function slotSeen(kind, r) {
+    const st = r.state || {};
+    const was = (S.slots && S.slots[kind]) || {};
+    if (was.pick && was.pick === r.pick && was.ok === false && st.ok === true && slotKind !== kind) toast(`${r.pick_label}: 이제 ${kind === "video" ? "뽑을" : "그릴"} 수 있습니다`);
+    S.slots = S.slots || {}; S.slots[kind] = { pick: r.pick, label: r.pick_label, ok: r.pick ? st.ok === undefined ? null : st.ok : "" };
+    renderToolChips();
+    if (slotKind === kind && slotDraw) slotDraw(r);
+    for (const [b, x] of slotBtns) {      // 누르신 「받기」 는 다 받거나 멈출 때까지 받는 중으로 남는다
+      if (!b.isConnected) { slotBtns.delete(b); continue; }
+      if (x.kind !== kind || x.key && x.key !== r.pick) continue;
+      if (st.getting) { b.disabled = true; b.textContent = slotGoing(st); } else { slotBtns.delete(b); b.disabled = st.ok === true; b.textContent = st.ok === true ? "받았습니다" : x.was; }
+    }
+    if (st.getting) slotLook(kind, 3000);
+  }
+  const slotBtns = new Map();
+  const slotGoing = (st) => st.wait && S.confirmOn ? "받기 카드에서 눌러 주세요" : (st.shared ? "같이 쓰는 파일을 받는 중입니다" : "받는 중입니다") + (st.progress ? " " + st.progress : "");      // 카드를 꺼 두셨으면 앱이 곧바로 시작한다
+  async function slotGet(kind, key, btn) {
+    if (S.streaming) return toast("답이 끝난 뒤 눌러 주세요");
+    const was = btn.textContent; btn.disabled = true; btn.textContent = "확인하는 중";
+    try {
+      if (!S.convId) { const c = await api("POST", "/api/conversations", {}); await openConv(c.id); refreshConvs().catch(() => {}); }
+      const r = await api("POST", `/api/conversations/${S.convId}/model-slot/${kind}`, { key });
+      Object.assign(S.hands, r.hands);
+      if (r.msg) appendMsgRow(r.msg); else toast(r.text);
+      for (const id of Object.keys(r.hands)) if (S.hands[id].status === "running") pollHand(+id);
+      bandPoll(); slotLook(kind);
+      if (Object.keys(r.hands).length) { btn.textContent = slotGoing({ wait: Object.values(r.hands)[0].status === "pending" }); slotBtns.set(btn, { kind, key, was }); return; }      // 다시 「받기」 로 돌아오지 않는다
+    } catch (e) { if (e.status !== 401) toast("받기 전 확인을 하지 못했습니다"); }
+    btn.disabled = false; btn.textContent = was;
+  }
+  let slotKind = "", slotDraw = null;
   function closeSlots() {
     const d = $("slotBox"); if (!d) return;
-    d.remove(); slotKind = "";
+    d.remove(); slotKind = ""; slotDraw = null;
     const c = document.querySelector(`.slot-chip[data-slot="${d.dataset.slot}"]`); if (c) c.focus({ preventScroll: true });
   }
   async function openSlots(kind) {
@@ -815,23 +863,39 @@
     x.focus({ preventScroll: true });
     const save = async (body) =>      // 고른 줄이 바로 초록으로 바뀐다 — 알림을 띄우면 그 줄을 덮는다
       {
-      try { draw(await api("PUT", `/api/model-slot/${kind}`, body)); return true; }
+      try { slotSeen(kind, await api("PUT", `/api/model-slot/${kind}`, body)); return true; }
       catch (e) { if (e.status !== 401) toast("바꾸지 못했습니다. 다시 눌러 주세요"); return false; }
     };
+    slotDraw = draw;
     function draw(r) {
-      S.slots = S.slots || {}; S.slots[kind] = { pick: r.pick, label: r.pick_label }; renderToolChips();
       if (slotKind !== kind || !d.isConnected) return;
       const at = list.scrollTop, had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
       list.textContent = "";
-      const row = (key, name, sub, why) => {
+      const row = (key, name, sub, why, need, node, ok) => {
         const on = r.pick === key, w = el("div", "slot-row" + (on ? " on" : "")), b = el("button", "slot-pick"), t = el("span", "slot-t");
         b.type = "button"; b.dataset.k = key; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on ? "true" : "false");
-        t.append(el("b", "", name)); if (sub) t.append(el("small", "", sub)); if (why) t.append(el("small", "slot-why", why));
+        t.append(el("b", "", name)); if (sub) t.append(el("small", "", sub));
         b.append(el("i", "slot-dot"), t);
-        b.addEventListener("click", () => save({ pick: key }));
+        const st = key && on ? r.state || {} : null;      // 고르신 줄에는 지금 그릴 수 있는지까지
+        need = need || [];
+        if (st) { ok = st.ok; why = st.why; need = st.need || []; node = st.node; }
+        const lack = need.length && /^같이 쓰는 파일이 없습니다/.test(why || "");      // 파일 이름은 고르신 줄에만 펼친다
+        const say = !lack ? why : on ? "같이 쓰는 파일이 없습니다" : `파일 ${need.length}개 · ${fmtSize(need.reduce((a, x) => a + x.size, 0))} 필요`;
+        if (say) t.append(el("small", "slot-why", say));
         w.append(b);
+        if (key) { const m = slotSay(ok); w.append(el("em", "slot-mark" + (ok === true ? "" : ok === false ? " no" : " yet"), m)); b.setAttribute("aria-label", [name, sub, m, say].filter(Boolean).join(", ")); }
+        b.addEventListener("click", () => save({ pick: key }));
         if (key && r.base === key) w.append(el("span", "slot-base is", "기본"));
         else if (key && on) { const s = el("button", "slot-base", "기본으로 삼기"); s.type = "button"; s.addEventListener("click", () => save({ base: key })); w.append(s); }
+        if (on && (need.length || node === "gguf")) {      // 같은 자리에서 바로 받는다
+          const n = el("div", "slot-need"), u = el("ul"), g = el("button", "slot-get"), sum = need.reduce((a, x) => a + x.size, 0), going = st && st.getting, more = going && st.shared && st.rest > 0;
+          for (const x of need) { const li = el("li"); li.append(el("span", "", x.file), el("span", "slot-size", fmtSize(x.size))); u.append(li); }
+          if (!need.length) u.append(el("li", "", "GGUF 모델을 여는 부품"));
+          g.type = "button"; g.textContent = more ? `나머지 받기 ${fmtSize(st.rest)}` : going ? slotGoing(st) : kind === "video" && why && need.length ? `쓸 수 있는 모델 받기 ${fmtSize(sum)}` : sum ? `받기 ${fmtSize(sum)}` : "받기"; g.disabled = !!going && !more;
+          if (more) u.append(el("li", "", slotGoing(st)));
+          g.addEventListener("click", () => slotGet(kind, key, g));
+          n.append(u, g); w.append(n);
+        }
         list.append(w);
       };
       row("", "알아서", `부탁에 맞는 모델을 폴더에서 골라 씁니다`, "");
@@ -841,12 +905,12 @@
         b.addEventListener("click", () => { closeSlots(); if (S.streaming) { toast("답을 받는 중입니다. 끝난 뒤 눌러 주세요"); return; } $("input").value = g.ask; $("input").dispatchEvent(new Event("input", { bubbles: true })); $("sendForm").requestSubmit(); });
         w.append(el("i", "slot-dot"), t, b); list.append(w);
       }
-      for (const m of r.rows || []) row(m.key, m.label, [m.family, m.size ? fmtSize(m.size) : ""].filter(Boolean).join(" · "), m.why);
+      for (const m of r.rows || []) row(m.key, m.label, [m.family, m.size ? fmtSize(m.size) : ""].filter(Boolean).join(" · "), m.why, m.need, m.node, m.ok);
       if (r.why || !(r.rows || []).length) list.append(el("p", "slot-note", r.why ? r.why + "." : `모델 폴더에 ${kind === "video" ? "영상" : "그림"} 모델이 아직 없습니다.`));
       list.scrollTop = at;
       if (!box.contains(document.activeElement)) { const all = [...list.querySelectorAll(".slot-pick")], b = all.find((y) => y.dataset.k === (had != null ? had : r.pick)) || x; b.focus({ preventScroll: true }); }      // 누른 단추가 새로 그려져 사라져도 Esc·Tab 이 이 칸에 남게
     }
-    try { draw(await api("GET", `/api/model-slot/${kind}`)); }
+    try { slotSeen(kind, await api("GET", `/api/model-slot/${kind}`)); }
     catch (e) { if (e.status !== 401 && d.isConnected) { list.textContent = ""; list.append(el("p", "slot-note", "모델 폴더를 읽지 못했습니다. 닫았다가 다시 눌러 주세요.")); } }
   }
   // 그림 모드 표시: 입력칸 테두리 청록 + 안내 글 「그림으로 그릴 내용을 말씀하세요」(꺼지면 원래 글)
@@ -1392,6 +1456,8 @@
       b.addEventListener("click", () => {
         if (a.do === "open") { if (/^https?:\/\//.test(String(a.url || ""))) window.open(a.url, "_blank", "noopener,noreferrer"); }
         else if (a.do === "keys") openModelKeys(a.site);
+        else if (a.do === "slot_get") slotGet(a.kind, a.key, b);
+        else if (a.do === "slot_other") { if (S.streaming) return toast("답이 끝난 뒤 눌러 주세요"); $("input").value = a.kind === "video" ? "다른 모델로 뽑아 줘" : "다른 모델로 그려 줘"; $("input").dispatchEvent(new Event("input", { bubbles: true })); $("sendForm").requestSubmit(); }
         else if (a.do === "find") modelAgain(a, b);
         else if (a.do === "pick") modelGet(a.fid, a.n, b, { force: !!a.force, small: !!a.small });
       });
@@ -1576,6 +1642,7 @@
     if (!ev || typeof ev !== "object") return;
     if (ev.refused) { handRefuse(wrap, ev); return; }
     const chip = toolChip(wrap, ev.id, ev.tool);
+    if (ev.quiet) { const box = chip.parentNode; chip.remove(); box.hidden = !box.childElementCount; return; }      // 까닭은 답 글이 말한다
     chip.disabled = false;
     const label = ev.label || TOOL_LABEL[ev.tool] || "도구";
     if (ev.tool === "method_shelf" && (ev.ok !== false || chip.dataset.said)) {
@@ -1640,7 +1707,8 @@
         im.addEventListener("load", () => { fit(im.naturalWidth, im.naturalHeight); if (S.stick) scrollEnd(); });
         b.append(im);
         b.addEventListener("click", () => openViewer(src));
-        gal.append(b);
+        if (ev.good === true) gal.insertBefore(b, gal.children[i] || null);      // 다시 그려 전신이 된 그림을 먼저 보인다
+        else gal.append(b);
       }
       gal.classList.toggle("single", gal.children.length === 1);
       gal.classList.toggle("many", gal.children.length > 2);
@@ -3988,7 +4056,7 @@
         scrollEnd();
       } else if (ev.type === "done" || ev.type === "stopped") {
         ended = ev.type;
-        if (ev.slots && JSON.stringify(ev.slots) !== JSON.stringify(S.slots)) { S.slots = ev.slots; renderToolChips(); }      // 결정 46: 말로 고르셨거나 앞 모델로 돌아갔다
+        if (ev.slots && JSON.stringify(ev.slots) !== JSON.stringify(S.slots)) { S.slots = ev.slots; renderToolChips(); }      // 결정 46: 말로 고르셨거나, 그려 보고 됨 · 안 됨이 바뀌었다
         if (ev.pc0) pcZero(bot);
         if (ev.msg_id != null) bot.dataset.mid = ev.msg_id;   // 6판: 상태 띠가 새 말을 다시 붙일 때 겹치지 않게
       } else if (ev.type === "saved") {

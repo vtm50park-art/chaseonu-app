@@ -53,11 +53,12 @@ def read_log(cfg, app_dir, extra):
     for p in files:
         with open(p, encoding="utf-8", errors="replace") as f:
             for ln in f:
-                m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d)\S* (\w+)", ln[:80])
+                m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d|-(?= ))\S* (\w+)", ln[:80])      # 56판부터 시각은 켜짐·꺼짐·오류 줄에만(나머지는 「-」)
                 if not m:
                     continue
                 kv = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)\b", ln[:600]) if k in NUM}
-                days.add(m.group(1)[:10])
+                if m.group(1) != "-":
+                    days.add(m.group(1)[:10])
                 if m.group(2) == "room_move":
                     moves.append((m.group(1), kv))
                 elif m.group(2) == "brain" and kv.get("prompt"):
@@ -67,7 +68,7 @@ def read_log(cfg, app_dir, extra):
                 elif m.group(2) == "room_full":
                     full += 1
     a = [k for _t, k in moves if k.get("auto")]
-    print(f"날 수 {len(days)} · 방 옮김 {len(moves)}번(저절로 {len(a)} · 손으로 {len(moves) - len(a)}) · 맥락 길이를 다시 잰 번수(켜질 때마다 한 번쯤) {starts} · 맥락이 꽉 찬 요청 {full}")
+    print(f"날 수(켜짐·꺼짐·오류 줄로 셈) {len(days)} · 방 옮김 {len(moves)}번(저절로 {len(a)} · 손으로 {len(moves) - len(a)}) · 맥락 길이를 다시 잰 번수(켜질 때마다 한 번쯤) {starts} · 맥락이 꽉 찬 요청 {full}")
     print("때 | 저절로 | 그때 크기(어림) | 한도")
     for t, k in moves[-30:]:
         print(f"{t} | {k.get('auto', '모름')} | {k.get('size', '모름')} | {k.get('limit', '모름')}")

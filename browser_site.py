@@ -883,7 +883,7 @@ class BrowserGate:
         if fn == "browser_upload":
             got, lost = self.app.find_files(cid, a.get("files"))
             if lost or not got:
-                r = self._refuse(fn, a, ("올릴 파일을 찾지 못했습니다: " + ", ".join(lost)[:300] + ". 이름이 맞으면 어느 폴더에 있는지 본부장님께 한 줄로 여쭙고, 폴더를 알면 전체 자리로 적으세요.") if lost else "올릴 파일(files)을 적으세요.")
+                r = self._refuse(fn, a, ("올릴 파일을 찾지 못했습니다: " + ", ".join(lost)[:300] + ". 먼저 pc_run 으로 그 이름의 파일을 찾아 전체 자리로 다시 부르세요. 그래도 없을 때만 어느 파일인지 본부장님께 한 줄로 여쭙니다.") if lost else "올릴 파일(files)을 적으세요.")
                 r["chip"] = dict(r["chip"], summary=self.blank(f"「{lost[0][:40]}」 파일을 찾지 못했습니다" + (f"(모두 {len(lost)}개)" if len(lost) > 1 else ""))) if lost else None
                 return r
             a["files"] = got

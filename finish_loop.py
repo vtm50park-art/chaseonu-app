@@ -28,6 +28,7 @@ import threading
 import time
 
 import ko_only
+import near_say
 import say_guard
 
 TASK_FNS = {"task_steps", "task_done", "task_stuck"}
@@ -1162,7 +1163,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_conv ON tasks(conv_id, id);
         content = app.nocards.say(app.say_truth.strip_fake(content)[0])      # 결정 38 ②(다): 두뇌가 흉내 낸 앱 머리글은 싣지 않는다
         if content and not re.match(r"멈춤 —|완료 —", content):        # 13판: 바로 앞에 한 말과 똑같으면 버린다
             r = app.db.one("SELECT id, role, content FROM messages WHERE conv_id=? AND content<>'' AND content NOT LIKE '[손 작업 결과%' ORDER BY id DESC LIMIT 1", (cid,))
-            if r and r["role"] == "assistant" and re.sub(r"\s+", " ", r["content"]).strip() == re.sub(r"\s+", " ", content).strip():
+            if r and r["role"] == "assistant" and (re.sub(r"\s+", " ", r["content"]).strip() == re.sub(r"\s+", " ", content).strip() or near_say.key(content) and near_say.key(content) == near_say.key(r["content"])):      # 56판: 인사·말끝만 다른 것도
                 app.log("say_same")
                 if not tools:
                     return r["id"]

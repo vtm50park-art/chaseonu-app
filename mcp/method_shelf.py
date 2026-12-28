@@ -239,7 +239,7 @@ def overhead(est, tools_payload, system_extra: str) -> int:
     return n + sum(est(json.dumps(t, ensure_ascii=False)) + 2 for t in tools_payload or [] if (t.get("function") or {}).get("name") in ("method_find", "method_read"))
 
 
-TOOL_HEAD = "[우리 회사 공법 — 본부장님이 정하신 일하는 순서다. 이대로 하되 ✅ 카드·승인 규칙은 그대로 지킨다]"
+TOOL_HEAD = "[우리 회사 공법 — 본부장님이 정하신 일하는 순서다. 이대로 한다. 「승인 뒤」 「승인받는다」 라고 적힌 곳은, 본부장님이 시키신 일이면 그 말씀이 승인이다. 확인 카드를 켜 두셨을 때만 카드로 여쭌다. 돈이 나가는 일(결제·크레딧)만은 언제나 카드로 한 건씩 여쭌다]"
 
 
 # ---------------------------------------------------------------------------

@@ -91,17 +91,22 @@ SKIN_CLOSE = ("{state} as the only skin condition, in one even tone from the fac
 SKIN_SHORT = ("{state} as the only skin condition, in one even tone on the face, ears, neck and hands. "
               "Keep the same skin consistent if the scene continues.")
 import shot  # noqa: E402
-from shot import SHOTS, SHOT_PLAIN, _CLOSE_WORDS, clear_frame, ratio_of, shot_of  # noqa: E402,F401  구도
+from shot import SHOTS, SHOT_PLAIN, _CLOSE_WORDS, ratio_of, shot_of  # noqa: E402,F401  구도
 
 
-def build_prompt(prompt: str, subject: str | None = None, face: str = "", say: str = "", nth: int = 0) -> tuple:
+def build_prompt(prompt: str, subject: str | None = None, face: str = "", say: str = "", nth: int = 0, keep: str = "", more: bool = False) -> tuple:
     """(최종 프롬프트, 사람 그림인지, 먼 샷인지). 사람이 아니면 원문 그대로. subject 가 있으면 그 값이 먼저. say = 사용자 말씀(구도를 여기서 먼저 본다).
-    차례: 구도 → 그림 설명 → 얼굴 뽑기 문장 → 피부. 구도가 맨 앞이라야 얼굴 글에 끌려가지 않는다."""
+    차례: 구도 → 그림 설명 → 얼굴 뽑기 문장 → 피부. 구도가 맨 앞이라야 얼굴 글에 끌려가지 않는다.
+    keep = 앞에서 말씀하신 구도(이번 말씀에 새 구도가 없을 때만 이어 간다) · more = 전신이 덜 들어와 한 번 더 그리는 그림."""
     if not is_person(prompt, subject):
         return prompt, False, False
     far = bool(FAR_RX.search(prompt) or FAR_RX.search(say or ""))
-    line, close, drop = shot_of(prompt, say or "", nth)
-    clean = STRIP_RX.sub("", clear_frame(_CLOSE_WORDS.sub(" ", prompt) if drop else prompt, say or "", nth))
+    far = far or any(k in ("full", "wide") for k, _x in shot.kept(say or "", keep))
+    line, close, drop = shot_of(prompt, say or "", nth, keep)
+    if more and line:
+        line += ". " + shot.MORE_FULL
+    clean = shot.tidy(prompt, say or "", nth, keep)
+    clean = STRIP_RX.sub("", _CLOSE_WORDS.sub(" ", clean) if drop else clean)
     clean = re.sub(r"\s*,\s*(,\s*)+", ", ", clean)
     clean = re.sub(r"\s{2,}", " ", clean).strip(" ,.") or "a person"
     state = next((txt for rx, txt in SKIN_STATE if rx.search(prompt)), "natural matte skin")
@@ -115,21 +120,29 @@ def nth_of(args) -> int:
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
 
 
-def ratio_for(args, prompt, person, count=1) -> str:
-    """그림 비율. 사용자이 비율을 말씀하지 않으셨고 전신이라고 하셨으면 두뇌가 적은 값(3:4 · 1:1)보다 전신에 맞는 9:16 이 먼저(55a판)."""
-    say = str(args.get("_say") or "")
-    mine = ratio_of(say, prompt, nth_of(args), count) if person else ""
-    nums, strong, weak, soft = image_flow.ratios_in(say)
-    if mine == "9:16" and not args.get("_keep_ratio") and not nums and not strong and all(x in image_flow.TALL for x in weak + soft):      # 「세로로 길게 전신」 도 9:16
-        return mine
-    return image_flow.norm_ratio(args.get("aspect_ratio")) or mine or ("3:4" if person else "1:1")
+def keep_of(args) -> str:
+    """앞에서 말씀하신 구도 이름(앱만 넣는 칸)."""
+    k = args.get("_keep")
+    return k if isinstance(k, str) and k in shot.FRAMES else ""
 
 
-def face_line(f, raw, prompt, say, nth=0) -> str:
+def shape_for(args, prompt, person, count=1) -> str:
+    """그릴 가로세로. 말씀이 전신이면 두뇌가 적은 3:4 · 1:1 보다 9:16 이 먼저, 사용자이 비율을 말씀하셨으면(또는 여러 컷 카드에 적힌 모양이면) 그것이 더 먼저."""
+    a, say = image_flow.norm_ratio(args.get("aspect_ratio")), str(args.get("_say") or "")
+    fit = ratio_of(say, prompt, nth_of(args), count, keep_of(args)) if person else ""
+    if fit == "9:16" and not args.get("_final") and not (args.get("_keep_ratio") and a):
+        return image_flow.told(say, a) or image_flow.norm_ratio(args.get("_ratio")) or fit
+    return a or fit or ("3:4" if person else "1:1")
+
+
+ratio_for = shape_for      # 55a판에서 쓰던 이름
+
+
+def face_line(f, raw, prompt, say, nth=0, keep="") -> str:
     """얼굴 뽑기 문장 — 얼굴 클로즈업이 아니면 짧게."""
     if not f:
         return ""
-    line, close, _d = shot_of(prompt, say or "", nth)
+    line, close, _d = shot_of(prompt, say or "", nth, keep)
     if line.startswith("Two-shot"):      # 두 사람인데 한 사람 얼굴만 자세히 적으면 그 사람으로 쏠린다
         return ""
     male = face_lottery.is_male(raw)
@@ -144,6 +157,7 @@ import model_try  # noqa: E402
 import image_flow  # noqa: E402  11판 비율·LoRA·글 칸·시드
 import child_mark  # noqa: E402  결정 35
 import lora_info  # noqa: E402  11판 LoRA 기반 모델
+import whole_body  # noqa: E402  56판 전신이 다 들어왔나 재기
 import model_slot  # noqa: E402  결정 46 그림 모델 칸
 
 
@@ -312,7 +326,8 @@ class Shelf:
             if st == 200:
                 o = json.loads(raw.decode("utf-8") or "[]")
                 if isinstance(o, list):
-                    return [str(x) for x in o if isinstance(x, str)]
+                    got = [str(x) for x in o if isinstance(x, str)]
+                    return got + (self._gguf(folder, got) if folder in model_slot.DIRS[:2] else [])
         except Exception:
             pass
         d = os.path.join(self.comfy_dir, "models", folder) if self.comfy_dir else ""
@@ -323,6 +338,17 @@ class Shelf:
                     if f.lower().endswith((".safetensors", ".gguf", ".ckpt", ".pt", ".sft")):
                         out.append(os.path.relpath(os.path.join(root, f), d).replace(os.sep, "/"))
         return out
+
+    def _gguf(self, folder, got) -> list:
+        """결정 56: ComfyUI 는 이 목록에서 .gguf 를 빼고 말한다(folder_paths.supported_pt_extensions — 여는 부품은 따로 센다). 폴더에 있는 것을 더하지 않으면 고르신 GGUF 모델이 「폴더에 없다」 가 된다."""
+        d = os.path.join(self.comfy_dir, "models", folder) if self.comfy_dir else ""
+        been, out = {x.replace("\\", "/").lower() for x in got}, []
+        for root, _dirs, files in os.walk(d, followlinks=True) if d and os.path.isdir(d) else []:
+            for f in files:
+                n = os.path.relpath(os.path.join(root, f), d)
+                if f.lower().endswith(".gguf") and n.replace("\\", "/").lower() not in been:
+                    out.append(n)
+        return sorted(out)
 
     def model_file(self, folder: str, name: str) -> str:
         """목록에 있던 이름 → 이 PC 의 파일 경로(없으면 빈 글). 이름은 ComfyUI 목록에서 온 것만 넣는다."""
@@ -530,23 +556,45 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         def names(d):
             if d not in got:
                 got[d] = model_list(d)
+                if d == "checkpoints":      # 여기 둔 .gguf 는 엔진이 어느 목록에도 넣지 않는다 — 앱이 찾아 제자리에 잇는다
+                    got[d] = got[d] + [n for n in shelf._gguf(d, got[d]) if not child_mark.marked(n, model_file(d, n))]
             return got[d]
 
         def make(e):
             if e["name"].lower().endswith(".gguf"):
                 node.setdefault("ok", has_node("UnetLoaderGGUF"))
                 if not node["ok"]:
-                    raise model_slot.Need("GGUF 모델을 여는 부품이 그림 엔진에 없습니다")
-            return model_slot.flow(e, names, placeholder)
+                    raise model_slot.Need(model_slot.NODE_KO["UnetLoaderGGUF"], node="gguf")
+            return model_slot.flow(e, names, placeholder, None, model_file)
         return model_slot.rows(names, model_file, "image", make)
 
     def slot_flow(e) -> tuple:
         """목록의 한 줄 → (흐름, 이름, 고른 파일). 못 짜면 Need."""
         if not e["ready"]:
-            raise model_slot.Need(e["why"])
-        wf = model_slot.flow(e, model_list, placeholder)
+            raise model_slot.Need(e["why"], [x["key"] for x in e.get("need") or []], e.get("node") or "")
+        links: list = []
+        wf = model_slot.flow(e, model_list, placeholder, links, model_file)
+        for src, n, home in links:      # 다른 폴더에 있는 파일 — 옮기시게 하지 않고 앱이 잇는다. 표시된 파일은 model_list 에서 이미 빠졌고, 엔진에 넣기 직전에 한 번 더 본다
+            q = model_slot.where(model_file, src, n)
+            no = child_mark.SAY.rstrip(".") if child_mark.marked(n, q) else model_slot.lend(os.path.join(comfy_dir, "models") if comfy_dir else "", q, n, home)
+            if no:
+                raise model_slot.Need(f"「{model_slot.stem(n)}」 — {no}")
+        wf = model_slot.exact(wf, model_list)
         fl = "slot" if not e["family"].startswith("Flux 2 Dev") else "flux2_dev_gguf" if e["name"].lower().endswith(".gguf") else "flux2_dev"
         return wf, fl, {"model": e["name"]}
+
+    def node_info(cls):
+        st, raw = comfy.req("GET", "/object_info/" + cls)
+        return json.loads(raw.decode("utf-8") or "{}").get(cls) if st == 200 else None
+
+    def cannot(e, key, why, need=(), node=""):
+        """고르신 모델로 못 그린다 — 다른 모델로 그리지 않고 까닭과 필요한 파일을 먼저 돌려준다(결정 56)."""
+        name = e["label"] if e else model_slot.stem(key)
+        rows = [model_slot.part_row(k) for k in need]
+        more = " 받을 파일: " + ", ".join(f"{x['file']}({x['size'] / 1024 ** 3:.1f}GB)" for x in rows) + "." if rows else ""
+        raise base.ToolError(f"고르신 「{lora_info.label(name)}」 모델로는 지금 그릴 수 없어 그리지 않았습니다. 다른 모델로 바꿔 그리지도 않았습니다. 까닭: {why}.{more} 그렸다고 말하지 않는다. "
+                             "까닭과 「받기」 · 「다른 모델로 그리기」 단추는 앱이 화면에 이미 적는다. 이 그림 이야기를 또 하지 않는다. comfy_image 를 다시 부르지 말고, 다른 부탁이 있었으면 그것만 답하고 끝낸다.",
+                             "고르신 모델로 그리지 못함", {"slot_no": {"kind": "image", "key": e["key"] if e else str(key), "label": name, "why": why, "need": rows, "node": node}})
 
     def torn(wf) -> bool:
         """그 흐름의 그림 모델 파일이 깨져 있나(이 PC 에서 파일을 볼 수 있을 때만 안다)."""
@@ -685,37 +733,51 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         person0 = is_person(prompt, args.get("subject"))
         if person0:
             prompt = face_lottery.strip_banned(prompt) or prompt
-        person, far = build_prompt(prompt, args.get("subject"), say=str(args.get("_say") or ""))[1:]
+        person, far = build_prompt(prompt, args.get("subject"), say=str(args.get("_say") or ""), keep=keep_of(args))[1:]
         nth0 = nth_of(args)
         if args.get("_compose"):                              # 결정 13: 엔진에 아무것도 묻지 않고, 보낼 글을 끝까지 지어 돌려준다
             fs = face_lottery.draw(face_lottery.strip_banned(raw_prompt), count) if person else [None] * count
-            return {"text": "보낼 글", "structured": {"prompts": [build_prompt(prompt, args.get("subject"), face_line(f, raw_prompt, prompt, args.get("_say"), nth0 + i), str(args.get("_say") or ""), nth0 + i)[0] for i, f in enumerate(fs)],
-                                                   "ratio": ratio_for(args, prompt, person, count)}}
-        # 결정 46: 고르신 모델 → 못 그리면 까닭 한 줄과 함께 그 앞 모델 → 「알아서」
-        say = str(args.get("_say") or "")
-        order, back, tried = [args.get("_pick"), args.get("_prev")] if args.get("_pick") else [], [], []
-        items, lost = slots() if order else [], []
-        for key in order + [""]:
+            return {"text": "보낼 글", "structured": {"prompts": [build_prompt(prompt, args.get("subject"), face_line(f, raw_prompt, prompt, args.get("_say"), nth0 + i, keep_of(args)), str(args.get("_say") or ""), nth0 + i, keep_of(args))[0] for i, f in enumerate(fs)],
+                                                   "ratio": shape_for(args, prompt, person, count)}}
+        # 결정 56: 고르신 모델이 있으면 그것으로만 그린다. 못 그리면 까닭과 필요한 파일을 먼저 말하고, 다른 모델은 사용자이 고르신 뒤에(「다른 모델로 그리기」 — 앱이 _pick 을 떼고 _drop 을 넣는다)
+        say, lost, key = str(args.get("_say") or ""), [], args.get("_pick")
+        e = model_slot.find(slots(), key) if key and not args.get("_ckpt") else ""
+        try:
+            if key and e is None:
+                marked = any(child_mark.marked(key) or os.path.basename(str(key)) in [os.path.basename(x.replace("\\", "/")) for x in shelf._model_list(d)] for d in model_slot.DIRS)
+                raise model_slot.Need(child_mark.SAY.rstrip(".") if marked else "폴더에 그 파일이 없습니다")
+        except model_slot.Need as x:
+            cannot(None, key, str(x), x.lack, x.node)
+        if key and args.get("_ckpt"):      # 나란히 보기: 견줄 모델은 _ckpt 가 정한다. 고르신 것의 흐름을 쓸 수 있으면 그 흐름에 끼운다
+            e = model_slot.find(slots(), key)
+            if e is not None and e["ready"]:
+                return paint(args, *slot_flow(e), e, prompt, raw_prompt, final, count, person, far, lost=lost)
+        elif key:
             try:
-                e = model_slot.find(items, key) if key else None
-                if key and e is None:
-                    marked = any(child_mark.marked(key) or os.path.basename(str(key)) in [os.path.basename(x.replace("\\", "/")) for x in shelf._model_list(d)] for d in model_slot.DIRS)
-                    raise model_slot.Need(child_mark.SAY.rstrip(".") if marked else "폴더에 그 파일이 없습니다")
-                if e is not None and e["key"] in tried:
-                    continue
-                tried.append(e["key"] if e is not None else "")
-                wf, flow, picked = slot_flow(e) if e is not None else auto_flow(say, raw_prompt, person, args.get("_photo") is True, lost, [n for n, _w in back])
-                return paint(args, wf, flow, picked, e, back, prompt, raw_prompt, final, count, person, far, lost=lost)
+                wf, flow, picked = slot_flow(e)
+                no = model_slot.refused(wf, node_info)
+                if no:
+                    raise no
             except model_slot.Need as x:
-                if key:
-                    back.append((model_slot.stem(key), str(x)))
+                cannot(e, key, str(x), x.lack, x.node)
+            except (OSError, ValueError, http.client.HTTPException):
+                pass                                   # 엔진이 대답하지 않는다 — 아래에서 앞 판과 같은 말로
+            try:
+                return paint(args, wf, flow, picked, e, prompt, raw_prompt, final, count, person, far, lost=lost)
             except base.ToolError as x:
-                if x.summary not in ("ComfyUI 거절", "그림 실패"):      # 연결·시간·아동 표시는 모델을 바꾼다고 될 일이 아니다
+                if x.summary not in ("ComfyUI 거절", "그림 실패"):      # 연결·시간·아동 표시는 모델 탓이 아니다
                     raise
-                if e is None:
-                    return other_model(x, wf, flow, say, lambda w, f, p, skip: paint(args, w, f, p, None, back, prompt, raw_prompt, final, count, person, far, skip, lost), args.get("_photo") is True, raw_prompt, person, [n for n, _w in back], bool(lost))
-                back.append((e["label"], "그림 엔진이 이 모델을 돌리지 못했습니다"))
-        raise base.ToolError("그림 모델을 고르지 못했습니다.", "그림 모델 없음")
+                cannot(e, key, "그림 엔진이 이 모델을 돌리지 못했습니다" + ("(엔진이 흐름을 받지 않음)" if x.summary == "ComfyUI 거절" else "(그리다가 실패)"))
+        drop = [str(x) for x in args.get("_drop") or []]
+        wf, flow, picked = auto_flow(say, raw_prompt, person, args.get("_photo") is True, lost, drop)
+        if drop and model_slot.stem(image_flow.model_name(wf)).lower() in [x.lower() for x in drop]:
+            raise base.ToolError("폴더에 그릴 수 있는 다른 그림 모델이 없어 그리지 않았습니다. 그렸다고 말하지 말고 그대로 한 줄로 말씀드린다.", "그릴 수 있는 다른 모델이 없음")
+        try:
+            return paint(args, wf, flow, picked, None, prompt, raw_prompt, final, count, person, far, lost=lost)
+        except base.ToolError as x:
+            if x.summary not in ("ComfyUI 거절", "그림 실패"):
+                raise
+            return other_model(x, wf, flow, say, lambda w, f, p, skip: paint(args, w, f, p, None, prompt, raw_prompt, final, count, person, far, skip, lost), args.get("_photo") is True, raw_prompt, person, drop, bool(lost))
 
     def other_model(first, wf, flow, say, go, photo, prompt, person, drop=(), torn_one=False):
         """「알아서」 고른 것을 엔진이 못 돌렸다 → 기본 흐름 → 폴더의 다른 모델 둘까지(결정 47: 머리는 멀쩡한데 속이 깨진 파일). 다 안 되면 처음 까닭 그대로."""
@@ -747,7 +809,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                 last = x
         raise first
 
-    def paint(args, wf, flow, picked, slot, back, prompt, raw_prompt, final, count, person, far, skip="", lost=()):
+    def paint(args, wf, flow, picked, slot, prompt, raw_prompt, final, count, person, far, skip="", lost=()):
         extras, notes, off = [], [], []
         if args.get("_ckpt"):      # 그림 모델 나란히 보기(앱만 넣는 칸): 같은 흐름에 한 파일 모델만 바꿔 끼운다. 끼울 자리가 없는 흐름이면 가장 짧은 흐름으로
             hit = [n for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "CheckpointLoaderSimple"]
@@ -778,7 +840,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             extras.append("lora")
         trigger = lora_trigger if lora and any(lora.lower() in o["name"].lower() for o in on) else ""
         # 11판: 비율 — 말이 없으면 사람 3:4 · 그 밖 1:1. 크기 칸을 못 찾으면 원래 크기로 그리고 사실대로 적는다
-        ratio = ratio_for(args, prompt, person, count)
+        ratio = shape_for(args, prompt, person, count)
         size = image_flow.set_size(wf, ratio)
         if size is None:
             notes.append((f"이 그림 흐름에서 크기 칸을 찾지 못해 {ratio} 로 바꾸지 못하고 흐름의 원래 크기로 그렸습니다.", ""))
@@ -795,10 +857,10 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             except Exception:  # noqa
                 fd_face = fd_hand = None
         used = model_slot.stem(image_flow.model_name(wf))
-        for nm_, why_ in back[:1]:
-            notes.insert(0, (f"고르신 「{lora_info.label(nm_)}」 모델로 그리지 못해 「{lora_info.label(used) or '기본 흐름'}」 모델로 그렸습니다. 까닭: {why_}.", nm_ if lora_info.full(nm_) else ""))
+        for nm_ in [str(x) for x in args.get("_drop") or []][:1]:
+            notes.insert(0, (f"「{lora_info.label(nm_)}」 대신 이번 그림만 「{lora_info.label(used)}」 모델로 그렸습니다. 고르신 모델 칸은 그대로 두었습니다.", nm_ if lora_info.full(nm_) else ""))
         told = ""
-        if slot is None and not back and not args.get("_ckpt"):
+        if slot is None and not args.get("_ckpt"):
             gone = next((x for x in lost if x.lower() != used.lower()), "")
             if skip and skip.lower() != used.lower():
                 notes.insert(0, (f"" + (f"「{lora_info.label(gone)}」 모델은 파일이 깨져 있고 " if gone and gone.lower() != skip.lower() else "") + f"「{lora_info.label(skip)}」 모델은 그림 엔진이 돌리지 못해 「{lora_info.label(used)}」 모델로 그렸습니다.", skip if lora_info.full(skip) else ""))
@@ -807,8 +869,8 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                 notes.insert(0, (f"「{lora_info.label(gone)}」 모델 파일이 깨져 있어 「{lora_info.label(used)}」 모델로 그렸습니다. 깨진 파일은 지우신 뒤 다시 받으시면 됩니다.", gone if lora_info.full(gone) else ""))
         names, secs, sent = [], [], []
         for i in range(count):
-            face_txt = face_line(faces[i], raw_prompt, prompt, args.get("_say"), nth_of(args) + i)
-            p_i = build_prompt(prompt, args.get("subject"), face_txt, str(args.get("_say") or ""), nth_of(args) + i)[0]
+            face_txt = face_line(faces[i], raw_prompt, prompt, args.get("_say"), nth_of(args) + i, keep_of(args))
+            p_i = build_prompt(prompt, args.get("subject"), face_txt, str(args.get("_say") or ""), nth_of(args) + i, keep_of(args), args.get("_more") is True)[0]
             if final:
                 p_i, faces[i] = final[i], None
             elif trigger and trigger.lower() not in p_i.lower():
@@ -842,11 +904,31 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                          f"그림 1장을 만들어 그림 폴더에 저장했습니다(파일 {files}{how}). 화면에 그림이 함께 보입니다." + tail),
                 "structured": {"summary": f"그림 {count}장" + (f" · {ratio}" if size else ""), "ratio": ratio if size else "", "size": list(size) if size else [],
                                "loras": on, "loras_off": off, "loras_ask": [{"name": n, "strength": v} for n, v in wants],
-                               "notes": [n for n, _f in notes], "note_names": [f for _n, f in notes], "images": names, "model": image_flow.model_name(wf), "made_with": used, "slot": slot["key"] if slot else "", "slot_failed": [n for n, _w in back], "flow": flow, "person": person, "far": far,
+                               "notes": [n for n, _f in notes], "note_names": [f for _n, f in notes], "images": names, "model": image_flow.model_name(wf), "made_with": used, "slot": slot["key"] if slot else "", "slot_failed": [], "flow": flow, "person": person, "far": far,
                                "models": picked if isinstance(picked, dict) else {}, "seconds": secs,
                                "draws": sent, "needs_prep": sorted(NEEDS) if person else []}}
 
-    return {"comfy_image": comfy_image, "lora_list": lora_list}
+    def drawn(args):
+        """56판: 전신을 바라신 그림이면 어느 장을 재 볼지 같이 알린다(재기는 앱이 그림을 보여 드린 뒤 따로 부른다 — _look)."""
+        if isinstance(args.get("_look"), str):
+            n = args["_look"]
+            ok, how = whole_body.look(comfy, model_list, has_node, os.path.join(out_real, n), args.get("_adult") is not False) if safe_comfy_name(n) and os.path.isfile(os.path.join(out_real, n)) else (None, "")
+            return {"text": "재 봄", "structured": {"whole": ok, "how": how}}
+        say, prompt, keep = str(args.get("_say") or ""), str(args.get("prompt") or ""), keep_of(args)
+        if str(args.get("subject") or "").strip().lower() in ("product", "landscape", "other") and shot.frame_in(say) == "full" and not NOT_BODY.search(say + " " + prompt) and (is_person(prompt) or is_person(say)):
+            args = dict(args, subject="person")      # 「여자 전신」 인데 두뇌가 주인공 칸을 잘못 적었다
+        r = comfy_image(args)
+        s = r.get("structured") or {}
+        if s.get("person"):
+            s["stand"] = [shot.stands(prompt, say, nth_of(args) + i, keep) for i in range(len(s.get("images") or []))]
+            s["adult"] = not KID.search(say + " " + prompt)
+        return r
+
+    return {"comfy_image": drawn, "lora_list": lora_list}
+
+
+NOT_BODY = re.compile(r"(?i)인형|마네킹|동상|조각상|피규어|로봇|강아지|고양이|동물|\b(?:dolls?|mannequins?|statues?|figurines?|robots?|toys?|dogs?|cats?|puppy|kitten|animals?)\b")
+KID = re.compile(r"(?i)아이(?!돌|폰)|아기|어린|꼬마|유아|캐릭터|만화|애니|등신|\b(?:kids?|child(?:ren)?|baby|babies|toddlers?|chibi|cartoon|anime)\b")      # 얼굴과 키의 비율이 어른과 달라 얼굴 크기로는 어림하지 않는다
 
 
 TOOLS = [

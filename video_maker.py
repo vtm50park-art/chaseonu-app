@@ -386,8 +386,8 @@ class VideoMaker:
         say_no = app.slots.on_draw("video", text, direct)      # 결정 46: 말로 고르신 영상 모델
         if say_no:
             out["notices"].append(say_no)
-        ask = {"_plan": True, "_text": app.cuts.cut_text(cid, text) if job else text, "_image": bool(real), "_image_wh": self.size_of(real) if real else [0, 0], "_video": bool(video),
-               "aspect_ratio": a.get("aspect_ratio"), "seconds": a.get("seconds"), "quality": a.get("quality"), "finish": want_finish, **app.slots.args("video"), **({"_noask": True} if app.engines.outside() else {})}
+        ask = {"_plan": True, "_text": app.cuts.cut_text(cid, text) if job else app.slots.again(cid, text, "video"), "_image": bool(real), "_image_wh": self.size_of(real) if real else [0, 0], "_video": bool(video),
+               "aspect_ratio": a.get("aspect_ratio"), "seconds": a.get("seconds"), "quality": a.get("quality"), "finish": want_finish, **app.slots.args("video", text), **({"_noask": True} if app.engines.outside() else {})}
         try:
             p = self.plan_call(ask)
         except Exception as e:  # noqa
@@ -396,6 +396,11 @@ class VideoMaker:
             out["why"] = "영상 도구가 대답하지 않았어요. 다시 눌러 주세요."
             return out
         notes += p.get("notes") or []
+        if p.get("slot_no"):      # 결정 56: 고르신 모델로 못 뽑으면 다른 모델로 바꾸지 않고 여쭌다
+            out["slot_no"], out["why"] = p["slot_no"], f"고르신 모델로 뽑을 수 없습니다. {p['slot_no'].get('why')}"
+            out["msg"] = f"고르신 영상 모델로는 지금 뽑을 수 없어 시작하지 않았습니다. 까닭: {p['slot_no'].get('why')}. 다른 모델로 바꾸지도 않았습니다. 까닭과 단추는 앱이 화면에 이미 적는다. 같은 이야기를 또 하지 말고, 다른 부탁이 있었으면 그것만 답하고 끝낸다."
+            app.slots.fell("video", p)
+            return out
         if p.get("need_image"):
             out["msg"] = "빠른 시험용은 첫 그림이 있어야 합니다. 먼저 comfy_image 로 한 장 뽑은 뒤 comfy_video 를 다시 부르세요(그 그림이 첫 그림이 됩니다)."
             out["why"] = NEED_IMAGE
@@ -412,9 +417,9 @@ class VideoMaker:
             else:
                 pair = len(jobs) > 1                          # 「나란히」: 카드 하나에서 빠른 시험용 → 화질용 차례로
                 sec = f"{round(float(j['seconds']), 1):g}초"
-                run = {"mode": j["mode"], "ratio": j["ratio"], "seconds": j["seconds"], "prompt": (prompt or text[:1000]) if real else shot.for_video(prompt or text[:1000], ask["_text"], shot.people_in(ci.is_person, prompt, ask["_text"])), "image": img, "seed": secrets.randbelow(2 ** 31), "finish": bool(p.get("finish")),
+                run = {"mode": j["mode"], "ratio": j["ratio"], "seconds": j["seconds"], "prompt": (prompt or text[:1000]) if real else shot.for_video(prompt or text[:1000], ask["_text"], shot.people_in(ci.is_person, prompt, ask["_text"]), "" if job else app.whole.kept(cid)[0]), "image": img, "seed": secrets.randbelow(2 ** 31), "finish": bool(p.get("finish")),
                        "loras": a.get("loras") if isinstance(a.get("loras"), list) else [], "lora_force": bool(a.get("lora_force"))}
-                run.update({k[1:]: v for k, v in app.slots.args("video").items() if v})      # 결정 46: 고르신 영상 모델(pick · prev)
+                run.update({k[1:]: v for k, v in app.slots.args("video", text).items() if v})      # 결정 46: 고르신 영상 모델(pick · prev · drop)
                 if img in self.scenes:
                     run["scene_of"] = self.scenes[img]
                 if pair:
@@ -616,7 +621,7 @@ class VideoMaker:
             call["_image"] = self.real_image(row["conv_id"], args["image"]) or "?"
         if args.get("video"):
             call["_meta"] = args.get("meta") or {}
-        call.update({"_" + k: args[k] for k in ("pick", "prev") if args.get(k)})
+        call.update({"_" + k: args[k] for k in ("pick", "prev", "drop") if args.get(k)})
         if job:
             call["_job"] = job
             self.jobs.add(row["id"])
