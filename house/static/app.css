@@ -115,7 +115,7 @@ input::-webkit-search-cancel-button{appearance:none}
 @media (hover:hover){#brainBtn:hover{background:var(--up2)}}
 #chat,.page{flex:1;min-height:0;position:relative;display:none}
 #stage[data-view=chat] #chat{display:flex;flex-direction:column}
-#stage[data-view=store] #store,#stage[data-view=shelf] #shelf,#stage[data-view=teach] #teach{display:block}
+#stage[data-view=store] #store,#stage[data-view=shelf] #shelf,#stage[data-view=teach] #teach,#stage[data-view=archive] #archive{display:block}
 .ends{display:flex;gap:9px;flex-wrap:wrap}
 
 /* 받는 중 줄: 자리를 차지하며 놓여서 아무것도 가리지 않는다 */
@@ -202,8 +202,8 @@ input::-webkit-search-cancel-button{appearance:none}
 .step .sum{flex:1;min-width:0;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .step>button>.i{width:14px;height:14px;color:var(--dim);transition:transform .2s var(--ease);margin-right:4px}
 .step>button[aria-expanded=true]>.i{transform:rotate(90deg)}
-.step>div{margin:2px 0 10px 26px;padding:13px 16px;border-radius:var(--r);background:var(--up);border:1px solid var(--line);font-size:.9rem;line-height:1.7;color:var(--dim);white-space:pre-wrap;max-height:320px;overflow:auto}
-.step>div code{display:block;font:400 .8rem/1.6 var(--mono);margin-bottom:4px}
+.step>.more{margin:2px 0 10px 26px;padding:13px 16px;border-radius:var(--r);background:var(--up);border:1px solid var(--line);font-size:.9rem;line-height:1.7;color:var(--dim);white-space:pre-wrap;max-height:320px;overflow:auto}
+.step>.more code{display:block;font:400 .8rem/1.6 var(--mono);margin-bottom:4px}
 .step.fail .dot{color:var(--bad)}
 .dot em{width:2px;height:14px;background:repeating-linear-gradient(var(--gold-t) 0 5px,transparent 5px 9px);background-size:2px 9px;animation:lane .55s linear infinite}
 .media{display:grid;gap:10px;margin:4px 0 16px;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -274,7 +274,7 @@ input::-webkit-search-cancel-button{appearance:none}
 .empty #hello{display:flex;flex:1;min-height:0;padding:0}
 #helloText{position:relative;max-width:100%;display:flex;flex-direction:column}
 #helloText>*{width:fit-content;max-width:100%}
-#helloText>*::before{content:"";position:absolute;z-index:-1;inset:-1.6rem -4.5rem;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--bg) calc(var(--v-name)*100%),transparent) 62%,transparent)}
+#helloText>*::before{--nm:color-mix(in srgb,var(--bg) calc(var(--v-name)*100%),transparent);content:"";position:absolute;z-index:-1;inset:-6px -12px;border-radius:22px;pointer-events:none;background:var(--nm);box-shadow:0 0 34px 24px var(--nm)}
 #helloText>*{position:relative;isolation:isolate}
 #hello p{font-size:1.15rem;color:var(--ink);margin-top:14px;max-width:34rem}
 #portrait .face,#portrait img{display:block;width:100%;height:100%}
@@ -283,7 +283,8 @@ input::-webkit-search-cancel-button{appearance:none}
 .empty #hello{align-items:flex-end;justify-content:center;padding:0 10px 14px}#helloText{padding:0 18px}
 .meeting #helloText{text-align:center}
 #helloText{width:min(46.4rem,100%)}
-#hello .wordmark{font-size:1.5rem;font-weight:620;letter-spacing:-.045em;line-height:1.3;margin:0}
+#hello .wordmark{font-size:clamp(1.8rem,7.9cqw,2.4rem);font-weight:640;letter-spacing:-.05em;line-height:1.24;margin:0 0 6px;animation:hail .7s var(--ease) both}@keyframes hail{from{opacity:0;transform:translateY(12px)}}
+@container stage (min-width:760px){#hello .wordmark{font-size:clamp(2.7rem,4.9cqw,4.2rem);margin-bottom:14px}}
 #hello .wordmark.saying{font-size:clamp(1.45rem,2.6cqw,2rem)}
 .empty #dock{width:min(48rem,100%)}
 @container stage (min-width:760px){
@@ -320,6 +321,8 @@ input::-webkit-search-cancel-button{appearance:none}
 /* 아래 줄 */
 #undo{position:absolute;left:calc(50% + (var(--bl,0px) - var(--br,0px))/2);bottom:calc(26px + var(--sb));transform:translateX(-50%);display:grid;gap:8px;z-index:50;width:min(420px,calc(100% - var(--bl,0px) - var(--br,0px) - 28px))}
 #app:has(#stage[data-view=chat]) #undo{bottom:calc(var(--dockh,120px) + 12px)}
+/* 사진관과 작업대는 아래에 「찍기」 와 글 칸이 있으므로 소식은 위에서 */
+#app:has(#stage:is([data-view=studio],[data-view=bench])) #undo{bottom:auto;top:150px}
 .decorating #undo{bottom:26px!important}
 #undo:empty{display:none}
 .back{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;min-height:54px;padding:0 8px 0 19px;border-radius:var(--r);background:var(--ink);color:var(--bg);font-size:.93rem;box-shadow:var(--shadow);animation:rise .24s var(--ease)}
@@ -432,3 +435,10 @@ dialog{color:var(--ink);border:0;padding:0;max-width:none;max-height:none}
 .credit ul{list-style:none;margin:10px 0 2px;padding:0;grid-column:1/-1}.credit li{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}.credit li b{font-weight:620;white-space:nowrap}.credit li span{flex:1;min-width:0;color:var(--dim)}.credit li em{font-style:normal;color:var(--gold-t);font-weight:620;white-space:nowrap}.credit li small{font-size:.78rem;margin-left:3px}
 /* 옆 벽: 자주 가는 방은 크게, 나머지는 두 줄로 단정하게 */
 .more-rooms{display:grid;grid-template-columns:1fr 1fr;gap:2px 4px;margin:8px 0 10px;padding:8px 0;border-block:1px solid var(--line);flex:none}.more-rooms .row{font-size:.92rem;padding-inline:10px;gap:9px;min-height:40px;white-space:nowrap;margin:0}.more-rooms .row .i{width:17px;height:17px}
+#brainBtn.turning i{animation:breathe .7s infinite alternate}
+/* 얼굴 */
+.brand>a{color:inherit;text-decoration:none;min-width:0;display:flex;align-items:center;min-height:44px;flex:1}.brand button.face,button.face.by{padding:0;border:0;cursor:zoom-in}button.face:focus-visible{outline:2px solid var(--gold-t);outline-offset:3px}
+@media (hover:hover){button.face:hover{box-shadow:0 0 0 2px var(--gold-t)}}
+#faceView{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:calc(18px + var(--st)) 18px calc(18px + var(--sb));border:0;background:none;overflow:hidden}
+#faceView[open]{display:grid;place-items:center;cursor:zoom-out}#faceView::backdrop{background:rgba(5,6,8,.78);animation:fade .3s}#faceView.off::backdrop{opacity:0;transition:opacity .22s}@keyframes fade{from{opacity:0}}
+#faceView img{max-width:min(100%,680px);max-height:100%;min-height:0;width:auto;height:auto;object-fit:contain;display:block;box-shadow:0 40px 110px -30px #000}

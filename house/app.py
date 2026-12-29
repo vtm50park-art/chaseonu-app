@@ -35,6 +35,7 @@ import chrome_hand  # noqa: E402
 import conf  # noqa: E402
 import credit  # noqa: E402
 import engine as en  # noqa: E402
+import eyes  # noqa: E402
 import hands as hd  # noqa: E402
 import home  # noqa: E402
 import kids  # noqa: E402
@@ -52,7 +53,6 @@ ZIP = re.compile(r"text/|application/(json|manifest)|image/svg")
 _packed: dict = {}
 # 움직이는 글자 미리보기처럼 우리 화면 안 네모(iframe)에서 열리는 쪽: 우리 화면만 담을 수 있고, 바깥 주소는 하나도 부르지 못한다
 PLAY = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
-MORE = ("studio", "bench", "desk")      # 따로 지은 방들. 저마다 wire.py 의 attach(app) 로 붙는다(CONTRACT.md 「방 붙이기」)
 HELLO = ("name", "call_me", "tone", "traits", "about")
 CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
@@ -118,7 +118,10 @@ class Voice:
         out("tool")
 
         def turn(**kv):
-            if kv.get("state") == "start":
+            if kv.get("look"):      # 이 도구가 연 보기의 번호. 화면이 진행을 그 줄 아래에 건다
+                row.update(look=kv["look"])
+                out("progress")
+            elif kv.get("state") == "start":
                 if time.time() - last[0] < 1 or not kv.get("summary"):
                     return
                 last[0] = time.time()
@@ -138,9 +141,10 @@ class App:
         db.x("UPDATE messages SET status='stopped' WHERE status='run'")
         self.bus, self.live, self.lock = Bus(), {}, threading.RLock()
         every = lambda ev, data: self.bus.emit("all", ev, data)      # noqa: E731
-        self.files, self.mine = hd.Files(db), home.MyTools(cfg)
+        self.files, self.mine = hd.Files(db, cfg), home.MyTools(cfg)
         self.eng = en.Engine(cfg, db, self.log)
         self.slots = sl.Slots(cfg, db, self.eng, every)
+        eyes.use(cfg, self.eng, self.slots, self.log)
         self.look = lk.Look(db, every, self._inside)
         self.learn = ln.Learn(db, every, self.log)
         self.shop = sm.Store(cfg, db, self.eng, self.slots, every, self.log, self.mask)
@@ -165,6 +169,10 @@ class App:
     def _first(self):
         if self.cfg.get("start_engines", True):
             self.eng.start_ollama()
+        eye = self.cfg.get("eye_model")
+        if eye and not self.db.get("eye_put") and not self.slots.now()["eye"] and eye in [x["name"] for x in self.eng.brains()]:      # 처음 한 번만. 빼 두시면 그대로 둔다
+            self.db.set("eye_put", "1")
+            self.slots.put({"eye": eye}, keep_old=False)
         self.warm()
 
     def warm(self):
@@ -219,8 +227,8 @@ class App:
     def _rooms(self) -> dict:
         """따로 지은 방 붙이기. 하나가 안 켜져도 집은 그대로 열린다."""
         out = {}
-        for n in MORE:
-            if os.path.isfile(os.path.join(conf.HOUSE, n, "wire.py")):
+        for n in sorted(os.listdir(conf.HOUSE)):      # wire.py 가 든 폴더는 모두 방이다
+            if re.fullmatch(r"[a-z][a-z0-9_]*", n) and os.path.isfile(os.path.join(conf.HOUSE, n, "wire.py")):
                 try:
                     out[n] = importlib.import_module(n + ".wire").attach(self) or {}
                 except Exception as e:  # noqa
@@ -459,7 +467,7 @@ class App:
         out = {"setup": self.has_password(), "login": login, "title": self.hello()["name"]}
         if login:
             name = self.slots.now()["brain"]
-            out.update(brain={"name": name, "ok": self.eng.ok(), "speed": self.db.getj("speed", None), "speeds": self.db.getj("speeds", {}) or {}}, tools=self.box.public(), hello=self.hello(), chrome=self.chrome.public(), human=[self.browser.public_ask(a) for a in list(self.browser.asks.values())])
+            out.update(brain={"name": name, "ok": self.eng.ok(), "pair": self.eng.pair(), "speed": self.db.getj("speed", None), "speeds": self.db.getj("speeds", {}) or {}}, tools=self.box.public(), hello=self.hello(), chrome=self.chrome.public(), human=[self.browser.public_ask(a) for a in list(self.browser.asks.values())])
         return out
 
 
@@ -585,6 +593,8 @@ class Web(BaseHTTPRequestHandler):
             return self.events("all", q)
         p = path[5:].split("/")
         fn = getattr(self, "r_" + p[0], None)
+        if p[0] == "look" and (how == "POST" or len(p) > 1):      # 보기와 읽기(desk). GET · PUT /api/look 은 꾸밈
+            fn = None
         more = None if fn else next((r["routes"][p[0]] for r in a.rooms.values() if p[0] in (r.get("routes") or {})), None)
         o = fn(how, p[1:], q, self.body() if change else {}, at) if fn else more(self, how, p[1:], q, self.body() if change else {}) if more else None
         if o is None:
@@ -676,6 +686,11 @@ class Web(BaseHTTPRequestHandler):
         return {"ok": h.ask_do(i, b)} if how == "POST" else next((h.public_ask(a) for a in list(h.asks.values()) if a["id"] == i), None)
 
     def r_chrome(self, how, p, q, b, at):
+        if p and p[0] == "shot":      # 그 대화가 보고 있는 화면. 저장하지 않는다
+            d = self.app.browser.now(int(q.get("conv") or 0))
+            self._head(200, "image/jpeg", len(d), [("Cache-Control", "no-store")])
+            self.wfile.write(d)
+            return True
         if how == "POST":      # 지금 이어 두기
             self.app.chrome.ready()
         return self.app.chrome.public()
@@ -966,7 +981,10 @@ def check(cfg) -> int:
         off = [app.box.labels.get(k, k) for k in app.box.bad]
         return not off and n > 0, f"도구 {n}개" + (" · 멈춘 묶음: " + ", ".join(off) if off else "")
     step("도구 목록", tools)
-    step("그림 엔진", lambda: (lambda why: (not why, why or f"응답함 · {cfg['tools']['comfy_url']}"))(app.eng.comfy(threading.Event(), lambda t: None)))
+    if not os.path.isfile(os.path.join(cfg["tools"]["comfy_dir"], "main.py")):
+        step("그림 엔진", lambda: (None, "아직 깔지 않았습니다. setup.ps1 을 -SkipComfy 없이 다시 돌리면 깔립니다"))
+    else:
+        step("그림 엔진", lambda: (lambda why: (not why, why or f"응답함 · {cfg['tools']['comfy_url']}"))(app.eng.comfy(threading.Event(), lambda t: None)))
 
     def crome():
         if not app.chrome.where()[1]:

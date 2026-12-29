@@ -44,7 +44,7 @@ class Engine:
         self.engines = conf.old("engines").Engines(cfg, log)
         self.engines.busy = lambda: self.filming > 0
         self.filming, self.vision_lock, self.vision_cache, self.caps = 0, threading.Lock(), (0.0, None), {}
-        self.hub, self.memory, self.seen_up = _Hub(self), 0, (0.0, False)
+        self.hub, self.memory, self.seen_up, self.seen_pair = _Hub(self), 0, (0.0, False), (0.0, [])
 
     # ---------------------------------------------------------------- 올라마
     def ollama(self, path, method="GET", body=None, timeout=10.0):
@@ -68,6 +68,14 @@ class Engine:
         if time.time() - self.seen_up[0] > 3:
             self.seen_up = (time.time(), self.up())
         return self.seen_up[1]
+
+    def pair(self) -> list:
+        """단추 하나로 오가는 두뇌: [깊은 것, 빠른 것] 가운데 이 PC 에 있는 것. 3초 안에 물은 답이 있으면 그것."""
+        want = self.cfg.get("brain_pair") or []
+        if time.time() - self.seen_pair[0] > 3:
+            have = {x["name"] for x in self.brains()} if self.ok() else None
+            self.seen_pair = (time.time(), [x for x in want if x in have] if have is not None else self.seen_pair[1])
+        return self.seen_pair[1]
 
     def both_fit(self, a, b) -> bool:
         """두 두뇌를 함께 올려 두어도 넉넉한가 — 그러면 바꿔도 내리지 않아 오가는 데 기다림이 없다."""

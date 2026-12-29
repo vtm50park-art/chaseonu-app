@@ -448,7 +448,7 @@ class Brain:
         if not s:
             return {"text": f"「{n}」 이라는 도구는 없다. 있는 도구: " + ", ".join(list(specs)[:80])}
         row = ui.tool({"name": n, "label": s["label"], "state": "start", "summary": "", "media": []})
-        r = self.hands.run(s, args, turn, lambda t: row(state="start", summary=self.mask(t)))
+        r = self.hands.run(s, args, dict(turn, mark=lambda i: row(look=i)), lambda t: row(state="start", summary=self.mask(t)))
         row(state="done" if r["ok"] else "fail", summary=r["summary"], media=r["media"])
         fs = r.get("files") or []
         turn["images"] += [f["path"] for f in fs if f.get("path") and f.get("kind") == "image"]

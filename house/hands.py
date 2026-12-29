@@ -18,6 +18,7 @@ import urllib.request
 
 import conf
 import credit
+import eyes
 import kids
 import store
 from engine import progress_text
@@ -59,8 +60,15 @@ def image_size(path) -> list:
 class Files:
     """화면에 보일 파일 장부. /media/<이름> 은 여기 적힌 것만 내준다(주소로 다른 파일을 부를 수 없다)."""
 
-    def __init__(self, db):
-        self.db = db
+    def __init__(self, db, cfg=None):
+        self.db, t = db, os.path.realpath
+        self.own = [t(conf.HOUSE) + os.sep, *([t(cfg["data_dir"]) + os.sep] if cfg else [])]
+        self.given = t(cfg["attach_dir"]) + os.sep if cfg else ""
+
+    def inner(self, path) -> bool:
+        """집이 일하다 만든 것인가(중간 그림 · 섬네일 · 견본). 재료함과 보관함에는 넣지 않는다. 붙이신 파일과 결과물은 아니다."""
+        p = os.path.realpath(path)
+        return any(p.startswith(d) for d in self.own) and not (self.given and p.startswith(self.given))
 
     def add(self, path, title="") -> dict:
         p = os.path.realpath(path)
@@ -75,6 +83,10 @@ class Files:
     def get(self, name) -> dict | None:
         r = self.db.one("SELECT * FROM files WHERE name=?", (str(name),))
         return {"id": r["name"], "name": r["title"], "kind": r["kind"], "url": "/media/" + r["name"], "path": r["path"]} if r else None
+
+
+class Shut(Exception):
+    """나온 그림이 걸려 담지도 보이지도 않는다. 글 = 화면에 갈 한 줄."""
 
 
 class Hands:
@@ -146,11 +158,15 @@ class Hands:
             if name == "eleven_tts" and not args.get("voice_id"):
                 args["voice_id"] = self.slots.now()["voice"]
             res = srv.call(name, args, stop, say)
+            credit.heard(name, res) if g == "topview" else None
         if stop.is_set() and res.get("isError"):
             raise Stopped()
         sc = res.get("structuredContent") if isinstance(res.get("structuredContent"), dict) else {}
         text = house_say(g, text_of(res) or str(sc.get("summary") or "(결과 글 없음)"), bool(res.get("isError")))
-        media = self._media(g, name, text, sc, turn.get("t0") or time.time())
+        try:
+            media = self._media(g, name, text, sc, turn.get("t0") or time.time(), kids.words_in(args) + "\n" + str(turn.get("text") or ""))
+        except Shut as e:
+            return {"ok": False, "text": str(e), "summary": str(e), "media": []}
         return {"ok": not res.get("isError"), "text": text, "summary": text if text == kids.SAY else house_say("comfy_hands", str(sc.get("summary") or text.split("\n")[0]), False), "media": [m["url"] for m in media], "files": media}
 
     def _two(self, srv, name, args, stop, say) -> dict:
@@ -164,12 +180,18 @@ class Hands:
         return srv.call(name, dict(args, mode="run", plan_id=pid, **({"output_name": card["output_name"]} if card.get("output_name") else {})), stop, say)
 
     # ---------------------------------------------------------------- 미성년 지키는 줄
+    @staticmethod
+    def _words(a, turn) -> str:
+        return kids.words_in(a) + "\n" + str(turn.get("text") or "")
+
     def _kids(self, g, name, args, turn, paid) -> str:
         words = kids.words_in(args)
         if name in MAKES or paid or g in REMOTE and not re.search(r"(?i)(^|_)(list|get|search|query|status)(_|$)", name) or g == "my_tools" or g in (x.get("id") for x in self.cfg.get("mcp_servers") or []):
             if kids.sexual_minor(words) or name in MAKES and (kids.model_text(words) or kids.sexual_minor(turn.get("text"), 80)):
                 return kids.SAY
         elif name in ("pc_run", "pc_write_file", "comfy_setup", "gmail_send", "gmail_draft", "drive_upload") and kids.sexual_minor(words, 80):
+            return kids.SAY
+        if paid and re.search(r'(?i)"[^"]*(image|file|input|ref|url|video|element|avatar)[^"]*":', as_json(args)) and eyes.refs(self._words(args, turn), turn.get("images", [])[-6:]):      # 바깥에 올린 참고 그림: 이 대화에 붙인 사진으로 본다
             return kids.SAY
         if name == "pc_run" and self.models and self.models.child_cmd(str(args.get("command") or ""), args.get("cwd")):
             return kids.SAY_MODEL
@@ -261,6 +283,8 @@ class Hands:
             video, img = x["kind"] == "video", ""
             if flows.I in as_json(wf):
                 p = self._first_image(a.get("image"), turn)
+                if p and eyes.refs(self._words(a, turn), [p]):
+                    raise draw.Halt("no", kids.SAY)
                 if not p:
                     return {"isError": True, "content": [{"type": "text", "text": "이 모델은 첫 그림이 있어야 한다. comfy_image 로 한 장 그린 뒤 다시 부른다(그 그림이 첫 그림이 된다)."}]}
                 img = self.shop.runner.upload(p)
@@ -313,6 +337,8 @@ class Hands:
             v = os.path.basename(str(a["video"]))
             f = self.files.get(v)
             v = os.path.basename(f["path"]) if f else v
+            if eyes.refs(self._words(a, turn), [os.path.join(t["videos_dir"], v)]):
+                return {"isError": True, "content": [{"type": "text", "text": kids.SAY}]}
             if v.lower() == "last":
                 v = max((n for n in os.listdir(t["videos_dir"]) if n.startswith("cv_")), key=lambda n: os.path.getmtime(os.path.join(t["videos_dir"], n)), default="")
             return srv.call("comfy_video", {"prompt": str(a.get("prompt") or ""), "video": v}, stop, say)
@@ -320,6 +346,8 @@ class Hands:
         if x:
             return self._draw_own(x, a, turn, say)
         img = self._first_image(a.get("image"), turn)
+        if eyes.refs(self._words(a, turn), [img]):
+            return {"isError": True, "content": [{"type": "text", "text": kids.SAY}]}
         img = self._near(img, t["images_dir"], self.cfg["attach_dir"], self.cfg["media_edit"]["out_dir"]) if img else ""
         pick = {"_pick": now["video"]} if now["video"] else {}
         plan = srv.call("comfy_video", {"_plan": True, "_text": s, "_image": bool(img), "_image_wh": image_size(img) if img else [0, 0], "_video": False, "aspect_ratio": a.get("aspect_ratio"), "seconds": a.get("seconds"),
@@ -350,6 +378,8 @@ class Hands:
         img = self._first_image(a.pop("image", ""), turn)
         if not img:
             return {"isError": True, "content": [{"type": "text", "text": "고칠 사진이 이 대화에 없습니다."}]}
+        if eyes.refs(self._words(a, turn), [img]):
+            return {"isError": True, "content": [{"type": "text", "text": kids.SAY}]}
         prep = conf.old("auto_prep")
         r = prep.ensure_edit_workflow(self.cfg["tools"], self.log)
         if not r["ok"]:
@@ -414,7 +444,7 @@ class Hands:
         return srv.call("memory_find", dict(a, here=turn["cid"], before=turn.get("mid")), turn["stop"], say)
 
     # ---------------------------------------------------------------- 결과의 그림·영상·소리
-    def _media(self, g, name, text, sc, t0) -> list:
+    def _media(self, g, name, text, sc, t0, words="") -> list:
         t, paths, out = self.cfg["tools"], [], []
         for d, key in ((t["images_dir"], "images"), (t["videos_dir"], "videos"), (self.cfg["connectors"]["elevenlabs"]["audio_dir"], "files")):
             for x in sc.get(key) or [] if isinstance(sc.get(key), list) else []:
@@ -432,17 +462,22 @@ class Hands:
                         paths.append(m.group(0))
                 except OSError:
                     continue
-        for p in dict.fromkeys(paths):
-            if os.path.isfile(p) and kind_of(p) != "file" and len(out) < 24:
-                out.append(self.files.add(p))
+        paths = [p for p in dict.fromkeys(paths) if os.path.isfile(p) and kind_of(p) != "file"][:24]
+        for p in paths:      # 화면과 장부에 오르기 전에 본다
+            no = eyes.output(p, words) if kind_of(p) != "audio" else ""
+            if no:
+                for q in paths if g != "pc_hands" else ():
+                    eyes.wipe(self.cfg, q, t0)
+                raise Shut(no)
+        out += [self.files.add(p) for p in paths]
         if g in REMOTE and not re.search(r"(?i)list|config|options|template", name):
             for u in dict.fromkeys(m.group(0) for m in _URL.finditer(text.replace("\\/", "/"))):
                 if len(out) < 12:
-                    out.append(self._bring(u))
+                    out.append(self._bring(u, words))
         return out
 
 
-    def _bring(self, u) -> dict:
+    def _bring(self, u, words="") -> dict:
         """바깥 서비스가 만든 그림·영상은 이 집 폴더로 가져와 건다(주소가 만료돼도 남는다). 못 가져오면 주소만."""
         name = re.sub(r"[^\w.\-]", "_", os.path.basename(urllib.parse.urlsplit(u).path))[-80:]
         d = os.path.join(self.cfg["attach_dir"], "바깥")
@@ -451,6 +486,10 @@ class Hands:
             os.makedirs(d, exist_ok=True)
             with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "chaseonu-house"}), timeout=60) as r, open(p, "xb") as f:
                 shutil.copyfileobj(r, f, 1 << 20)
+            no = eyes.output(p, words) if kind_of(p) in ("image", "video") else ""
+            if no:
+                os.remove(p)
+                raise Shut(no)
             return self.files.add(p, name)
         except (OSError, ValueError):
             if os.path.isfile(p):

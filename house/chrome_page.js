@@ -47,7 +47,8 @@
       els.push(e); out.push(it);
     }
     eye.els = els;
-    return { items: out, w: W, h: H, sy: scrollY, sh: (document.scrollingElement || document.body || {}).scrollHeight || 0, dpr: devicePixelRatio };
+    const fr = [...roots(document)].flatMap((r) => [...r.querySelectorAll("iframe,frame")]).filter((f) => { const b = shown(f); return b && b.width > 20 && b.height > 20 && /^https?:/.test(f.src || ""); }).length;
+    return { fr, items: out, w: W, h: H, sy: scrollY, sh: (document.scrollingElement || document.body || {}).scrollHeight || 0, dpr: devicePixelRatio };
   };
   // 보이는 글(그림자 안쪽까지)
   eye.text = (max) => {
@@ -67,7 +68,7 @@
     const pts = [[.5, .5], [.25, .5], [.75, .5], [.5, .25], [.5, .75], [.1, .1], [.9, .9]].map(([p, q]) => [b.x + b.width * p, b.y + b.height * q]).filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
     const hit = pts.find(([x, y]) => { const t = deep(x, y); return t && (holds(e, t) || holds(t, e) && t.tagName === "LABEL"); });
     const at = hit || pts[0] || [b.x + b.width / 2, b.y + b.height / 2], c = !hit && pts.length ? deep(...pts[0]) : null;
-    return { x: at[0], y: at[1], cover: c ? tidy(c.innerText || c.className || c.tagName, 60) || c.tagName : pts.length ? "" : "창 밖", off: !!e.disabled, n: name(e), k: kind(e), u: e.href || "", sub: !!(e.closest && e.closest("form")) };
+    return { x: at[0], y: at[1], cover: c ? tidy(c.innerText || c.className || c.tagName, 60) || c.tagName : pts.length ? "" : "창 밖", off: !!e.disabled, n: name(e), k: kind(e), u: e.href || "", drag: !!e.closest("[draggable=true],a[href],img") };
   };
   eye.at = (x, y) => { let e = deep(x, y); if (!e) return {}; const f = e.tagName === "IFRAME" || e.tagName === "FRAME"; const c = e.closest(PICK) || e; return { frame: f, n: name(c), k: kind(c), u: c.href || "", tag: c.tagName }; };
   eye.press = (i) => { eye.els[i].click(); return 1; };

@@ -45,6 +45,7 @@ class Archive:
     def __init__(self, db, mind, ff, files, emit, log, root, tmp, house=None, skip=(), idle=20.0):
         """house = 집의 대화 저장소(읽기만). skip = 넣지 않을 폴더들."""
         self.db, self.mind, self.ff, self.files, self.emit, self.log, self.root, self.tmp, self.house, self.idle = db, mind, ff, files, emit, log, root, tmp, house, idle
+        self.inner = lambda p: False      # 집이 일하다 만든 것(중간 그림 · 견본)인가. wire.py 가 끼운다
         self.skip = [os.path.realpath(p) + os.sep for p in [root, tmp, *skip] if p]
         self.stop, self.lock, self.quiet, self.mat, self.mat_at = threading.Event(), threading.RLock(), time.time(), None, -1
 
@@ -79,7 +80,7 @@ class Archive:
         rows = self.house.q("SELECT rowid AS i, * FROM files WHERE rowid>? ORDER BY rowid LIMIT ?", (at, most))
         for r in rows:
             p = r["path"]
-            if os.path.isfile(p) and not any(os.path.realpath(p).startswith(s) for s in self.skip) and kind_of(p) != "file":
+            if os.path.isfile(p) and not any(os.path.realpath(p).startswith(s) for s in self.skip) and kind_of(p) != "file" and not self.inner(p):
                 if abs(time.time() - os.path.getmtime(p)) < 1.0:      # 아직 적는 중일 수 있다
                     return 0
                 try:

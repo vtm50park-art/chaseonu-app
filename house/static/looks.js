@@ -8,7 +8,7 @@ window.HOUSE_LOOKS = {
     "gallery": {"label":"화랑","light":true,"bg":"#f7f7f6","side":"#ffffff","up":"#ffffff","up2":"#ebebe9","line":"#dcdcd9","line2":"#9b9b97","ink":"#0c0c0c","dim":"#515150","accent":"#101010","scene":"gallery"},
     "garden":  {"label":"온실","light":false,"bg":"#07160f","side":"#05100b","up":"#0f2219","up2":"#183126","line":"#21402f","line2":"#3c6650","ink":"#ecf4ea","dim":"#a7bdae","accent":"#c6e08a","scene":"garden"},
     "theatre": {"label":"극장","light":false,"bg":"#17060a","side":"#100407","up":"#260c13","up2":"#36131c","line":"#481c27","line2":"#743443","ink":"#f8ebe3","dim":"#cfaeac","accent":"#f1d9b5","scene":"theatre"},
-    "drafting":{"label":"설계실","light":false,"bg":"#0a2550","side":"#081e43","up":"#103063","up2":"#1a3e78","line":"#284e8a","line2":"#5179b5","ink":"#f3f7ff","dim":"#b9cbe8","accent":"#ffffff","scene":"drafting"}
+    "drafting":{"label":"설계실","light":false,"bg":"#0b0f16","side":"#080b11","up":"#131a25","up2":"#1c2634","line":"#263247","line2":"#465a7c","ink":"#eef2f8","dim":"#a9b4c5","accent":"#e2b266","scene":"drafting"}
   },
   "scenes": {"lobby":"로비","day":"한낮","drive":"밤길","gallery":"화랑","garden":"온실","theatre":"극장","drafting":"설계실"},
   "fonts": {"pretendard":"프리텐다드","system":"기기 글꼴","serif":"명조","mono":"고정폭"},
@@ -21,6 +21,6 @@ window.HOUSE_LOOKS = {
     {"id":"p-gallery","name":"화랑","look":{"theme":"gallery","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1.05,"density":"wide","radius":0,"motion":"calm","layout":"side"}},
     {"id":"p-garden","name":"온실","look":{"theme":"garden","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1,"density":"wide","radius":26,"motion":"calm","layout":"right"}},
     {"id":"p-theatre","name":"극장","look":{"theme":"theatre","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"serif","scale":1.08,"density":"normal","radius":6,"motion":"full","layout":"wide"}},
-    {"id":"p-drafting","name":"설계실","look":{"theme":"drafting","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"mono","scale":0.94,"density":"tight","radius":2,"motion":"off","layout":"side"}}
+    {"id":"p-drafting","name":"설계실","look":{"theme":"drafting","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":0.94,"density":"tight","radius":2,"motion":"off","layout":"side"}}
   ]
 };

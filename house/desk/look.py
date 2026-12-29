@@ -472,6 +472,25 @@ class Look:
         self.db.many(rows)
         return dict(self.db.one("SELECT * FROM docs WHERE sha=?", (sha,)))
 
+    def page(self, path, n) -> dict:
+        """화면에 펼칠 한 쪽 {n, total, text, pic}. 쪽 그림은 한 번만 뜬다."""
+        j = {"id": 0, "stop": threading.Event(), "src": {}, "ask": "", "kind": "doc", "title": "", "state": "run", "body": {"text": "", "at": None, "note": ""}, "told": 0.0, "dir": ""}
+        doc = self.load(path, j)
+        n = max(1, min(doc["n"], int(n)))
+        r = self.db.one("SELECT text, eye FROM pages WHERE sha=? AND n=?", (doc["sha"], n)) or {"text": "", "eye": ""}
+        pic = os.path.join(self.dir, "pages", f"{doc['sha'][:24]}_{n}.png")
+        if doc["kind"] == "pdf" and doc["unit"] == "쪽" and not os.path.isfile(pic):
+            d = os.path.join(self.dir, "pages", "t" + secrets.token_hex(4))
+            try:
+                got = D.pdf_png(path, [n], d, j["stop"], self.py).get(n)
+                if got:
+                    os.replace(got, pic)
+            except (Say, OSError):
+                pass      # 그림을 못 뜨면 글로
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+        return {"n": n, "total": doc["n"], "text": "\n".join(x for x in (r["text"], r["eye"]) if x), "pic": self.files.add(pic, f"{n}쪽")["url"] if os.path.isfile(pic) else ""}
+
     def eyes_on(self, path, doc, ns, j, pictures=True):
         """글이 없는 쪽은 그림으로 떠서 읽고, 그림이 든 쪽은 그림도 본다. ns = 볼 쪽(None = 전부)."""
         blind, look = [], []

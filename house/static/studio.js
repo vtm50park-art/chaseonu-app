@@ -27,7 +27,7 @@ const pick = (o, k) => {
   return src.map(x => { const v = typeof x === 'object' ? x : { id: x }, b = BASE[k].find(y => y[0] === String(v.id)) || []; return { sub: b[2], ...v, id: String(v.id), label: v.label || b[1] || String(v.id) }; });
 };
 // 아직 찍은 사진이 없는 자리는 방 사진을 흐리게 깐 빈 자리다.
-const pic = p => small(here(p && p.thumb), 640), EMPTY = '<span class="blank"></span>';
+const pic = p => small(here(p && p.thumb), 640), EMPTY = '<em class="bare-shot"></em>';
 
 const isVid = p => (p.for || 'image') === 'video';
 
@@ -155,7 +155,7 @@ function tools(at, p, n) {
 const stamp = t => { const d = new Date(typeof t === 'number' && t < 1e12 ? t * 1000 : t); return Number.isNaN(+d) ? '' : `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 function rename(n, p) {
   const i = el('<input class="field" aria-label="프리셋 이름" maxlength="60">'); i.value = p.name; n.querySelector('.pre-b').append(i); n.classList.add('naming'); i.focus(); i.select(); let over = false;
-  const end = async ok => { if (over) return; over = true; const v = i.value.trim(); if (ok && v && v !== p.name) { try { await api('/api/studio/presets/' + enc(p.id), 'PATCH', { name: v }); p.name = v; } catch (e) { toast(e.message); } } wall(); };
+  const end = async ok => { if (over) return; over = true; const v = i.value.trim(); if (ok && v && v !== p.name) { try { await api('/api/studio/presets/' + enc(p.id), 'PATCH', { name: v }); p.name = v; loadPresets(); } catch (e) { toast(e.message); } } wall(); };
   i.onclick = e => e.stopPropagation(); i.onblur = () => end(true); i.onkeydown = e => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); end(true); } if (e.key === 'Escape') end(false); };
 }
 
@@ -230,7 +230,7 @@ function finder() {
   } else if (r) { f.innerHTML = `<button aria-label="크게 보기"><img src="${esc(here(r.url))}" alt="${esc(r.name || '찍은 사진')}"></button>`; f.firstElementChild.onclick = () => { const l = list.filter(x => x.kind !== 'video'); dispatchEvent(new CustomEvent('house:zoom', { detail: { list: l.length ? l : [r], at: Math.max(0, l.indexOf(r)) } })); }; }
   else {
     const pre = (j && here(j.preview)) || (VID() && cut === 0 && here(imageUrl())); const z = { 24: 1, 35: 1.12, 50: 1.26, 85: 1.5, 135: 1.85 }[s.lens] || 1.2;
-    f.innerHTML = `${pre || pic(p) ? `<img class="scene-art" src="${esc(pre || pic(p))}" alt="" style="--z:${pre ? 1 : z}">` : EMPTY}<i class="mk"></i><p>${(VID() ? [`${cut + 1}번 컷`, nameFor('motion', C().motion), nameFor('camera', C().camera), s.lens + 'mm', nameFor('light', s.light)] : [nameFor('framing', s.framing), nameFor('facing', s.facing), nameFor('angle', s.angle), s.lens + 'mm', nameFor('light', s.light)]).map(x => `<span>${esc(x)}</span>`).join('')}</p>`;
+    f.innerHTML = `${pre || pic(p) ? `<img class="scene-art" src="${esc(pre || pic(p))}" alt="" style="--z:${pre ? 1 : z}">` : EMPTY + (j ? '' : `<strong class="first">${VID() ? '움직일 장면을 적으면 여기에 나옵니다' : '무엇을 찍을지 적으면 여기에 나옵니다'}</strong>`)}<i class="mk"></i><p>${(VID() ? [`${cut + 1}번 컷`, nameFor('motion', C().motion), nameFor('camera', C().camera), s.lens + 'mm', nameFor('light', s.light)] : [nameFor('framing', s.framing), nameFor('facing', s.facing), nameFor('angle', s.angle), s.lens + 'mm', nameFor('light', s.light)]).map(x => `<span>${esc(x)}</span>`).join('')}</p>`;
   }
 }
 /* 까닭 여덟 갈래. 저마다 바로 할 수 있는 단추 하나. */
@@ -300,7 +300,7 @@ const dayName = d => { const x = new Date(d + 'T00:00'), t = new Date(); t.setHo
 const imageUrl = () => { const x = N.image && (N.image.url || (list.find(r => r.id === N.image) || {}).url); return x || ''; };
 function cuts() {
   if (!built) return; const box = q('.cuts'); box.hidden = !VID(); page.classList.toggle('tabled', VID() && table); if (!VID()) return;
-  const key = JSON.stringify([N.cuts, cut, table, opt.tool]); if (box._k === key) return; const typing = box.contains(document.activeElement) && table; box._k = key; if (typing) return;
+  const key = JSON.stringify([N.cuts, cut, table, opt.tool]); if (box._k === key) return; const typing = table && box.contains(document.activeElement) && document.activeElement.matches('input,select,textarea'); box._k = key; if (typing) return;
   const cols = [['motion', '움직임'], ['camera', '카메라'], ['framing', '구도'], ['lens', '렌즈'], ['light', '빛'], ['sound', '소리'], ['tool', '도구']];
   if (table) {
     box.innerHTML = `<div class="cut-tab" tabindex="0"><table><thead><tr><th></th><th>장면</th><th>길이</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>${N.cuts.map((c, i) => `<tr data-i="${i}" class="${i === cut ? 'on' : ''}"><td>${i + 1}</td><td><input data-c="prompt" value="${esc(c.prompt)}" aria-label="${i + 1}번 장면"></td><td><input data-c="seconds" type="number" min="1" max="30" step="0.5" value="${+c.seconds}" aria-label="${i + 1}번 길이"></td>${cols.map(([k, l]) => `<td><select data-c="${k}" aria-label="${i + 1}번 ${l}">${pick(opt, k).map(x => `<option value="${esc(x.id)}"${String(c[k]) === x.id ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></td>`).join('')}<td><button class="ib" data-x aria-label="${i + 1}번 빼기">${icon('close')}</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -327,11 +327,11 @@ async function make() {
 function put(r) { let j = r && r.job; if (j == null) return; if (typeof j !== 'object') j = { id: j, state: 'queue' }; j.at = Date.now(); const i = jobs.findIndex(x => x.id === j.id); i < 0 ? jobs.push(j) : jobs[i] = { ...j, ...jobs[i] }; if (built) paint(); }
 async function news(d) {
   if (!d) { if ($('stage').dataset.view === 'studio') load(); return; }
-  if (d.now) { take(d.now); if (built) { shown = null; settings(); wall(); paint(); changed(); } }
+  if (d.now) { const np = presets.find(x => x.id === d.now.preset), w = d.now.for || (np ? isVid(np) ? 'video' : 'image' : ''); if (w && built) turn(w); take(d.now); if (built) { shown = null; settings(); wall(); paint(); changed(); } }
   if (d.presets && built) loadPresets(); if (d.options && built) loadOptions().then(changed);
   const j = d.job || (d.id ? d : null); if (!j) return; j.at = Date.now();
   const i = jobs.findIndex(x => x.id === j.id), old = jobs[i]; i < 0 ? jobs.push(j) : jobs[i] = { ...old, ...j }; if (!built) return;
-  if (/^done/.test(j.state) && (!old || !/^done/.test(old.state))) { const rs = arr(j.results || j.result); day = ''; await loadResults(); const got = rs[0] && (list.find(x => x.id === (rs[0].id || rs[0])) || (rs[0].url && rs[0])); shown = got || list.find(x => x.job === j.id) || null; pair = !!shown && !!here(shown.before) && !!shown.compare; settings(); loadPresets(); say('다 찍었습니다'); }
+  if (/^done/.test(j.state) && (!old || !/^done/.test(old.state))) { const all = arr(j.results || j.result), same = all.filter(x => x.kind === j.kind), rs = same.length ? [same.find(x => x.cut == null) || same[0]] : all; day = ''; await loadResults(); const got = rs[0] && (list.find(x => x.id === (rs[0].id || rs[0])) || (rs[0].url && rs[0])); shown = got || list.find(x => x.job === j.id) || null; pair = !!shown && !!here(shown.before) && !!shown.compare; settings(); loadPresets(); say('다 찍었습니다'); }
   paint();
 }
 async function refs(fs) {
@@ -343,4 +343,9 @@ function refRow() {
   q('.refs').replaceChildren(...first, ...N.refs.map(r => { const n = el(`<div class="ref${r.busy ? ' busy' : ''}"><button type="button" class="as"><img src="${esc(here(r.url))}" alt=""><span>${ROLE.find(x => x[0] === r.role)[1]}</span></button><button type="button" class="ib" aria-label="빼기">${icon('close')}</button></div>`), [as, x] = n.querySelectorAll('button'); as.onclick = () => menu(as, ROLE.map(([v, t]) => [v === r.role ? 'check' : 'image', t, () => { r.role = v; refRow(); changed(); }])); x.onclick = () => { N.refs = N.refs.filter(y => y !== r); refRow(); changed(); }; return n; }));
 }
 addEventListener('house:studio', e => news(e.detail));
+const ready = async () => { location.hash = '#/studio'; for (let i = 0; i < 50 && !(built && presets.length); i++) await new Promise(o => setTimeout(o, 60)); };
+// 보관함의 사진을 참고로, 긴 글의 컷 표를 영상으로
+addEventListener('house:tostudio', async e => { await ready(); turn('image'); try { const x = e.detail, b = await (await fetch(x.url)).blob(); await refs([new File([b], x.name || '사진', { type: b.type })]); } catch (er) { toast('사진을 옮기다가 멈췄습니다. 다시 눌러 주세요'); } });
+const FRAME = [[/전신|풍경|넓/, 'full'], [/무릎/, 'knee'], [/상반신|허리/, 'half'], [/얼굴|클로즈/, 'close'], [/손|물건|소품/, 'detail']], MOVE = [[/다가/, 'in'], [/멀어/, 'out'], [/따라/, 'follow'], [/옆/, 'right'], [/손에|흔들/, 'hand']];
+addEventListener('house:cuts', async e => { await ready(); turn('video'); const like = (l, s) => (l.find(x => x[0].test(s || '')) || [])[1]; cut = 0; N.prompt = e.detail.title || ''; N.cuts = arr(e.detail.cuts).map(c => freshCut({ prompt: c.prompt || c.what || '', seconds: Math.max(1, Math.round(c.sec || 5)), ...(like(FRAME, c.shot) ? { framing: like(FRAME, c.shot) } : {}), ...(BASE.camera.some(b => b[0] === like(MOVE, c.camera)) ? { camera: like(MOVE, c.camera) } : {}) })); settings(); cuts(); changed(); paint(); toast(`${N.cuts.length}컷을 옮겨 두었습니다`); });
 export const Studio = { open() { if (!built) build(); load(); } };

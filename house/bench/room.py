@@ -216,7 +216,8 @@ class Room:
     def bin(self, word="") -> list:
         """재료함: 이 PC 와 바깥에서 만든 것 · 올린 것 · 소리. 새것이 위로."""
         rows, seen, mine = [], set(), os.path.realpath(self.dir) + os.sep
-        st = self.studio()
+        st, box = self.studio(), getattr(getattr(self.app, "desk", None), "archive", None)
+        box = os.path.realpath(box.root) + os.sep if box else ""
         if st:
             for day in st.results._days()[:14]:
                 rows += [{"path": o["path"], "name": o.get("prompt") or o["file"], "at": o.get("created") or 0} for o in st.results.list(day)]
@@ -224,7 +225,7 @@ class Room:
         out = []
         for r in rows:
             p = os.path.realpath(r["path"])
-            if p in seen or p.startswith(mine) or not os.path.isfile(p):
+            if p in seen or p.startswith(mine) or self.app.files.inner(p) or box and p.startswith(box) or not os.path.isfile(p):      # 중간 그림 · 섬네일 · 견본 · 보관함의 사본
                 continue
             seen.add(p)
             frm, name = self.origin(p), re.sub(r"\s+", " ", str(r["name"] or os.path.basename(p)))[:80]

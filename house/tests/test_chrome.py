@@ -63,11 +63,18 @@ class Chrome(base.House):
         cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
         threading.Thread(target=cls.site.serve_forever, daemon=True).start()
         cls.at = f"http://127.0.0.1:{cls.site.server_address[1]}"
-        r, w = os.pipe()      # 빈 화면 번호를 스스로 고르게(시험 둘이 같이 돌아도 서로 끄지 않는다)
-        cls.x = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1400x1000x24"], pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.close(w)
-        os.environ["DISPLAY"] = ":" + os.read(r, 20).decode().strip()
-        os.close(r)
+        for _ in range(6):      # 빈 화면 번호를 스스로 고르게. 방금 끝난 화면이 같은 번호의 문을 뒤늦게 치우는 일이 있어 문이 남아 있는지 보고 쓴다
+            r, w = os.pipe()
+            cls.x = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1400x1000x24"], pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.close(w)
+            n = os.read(r, 20).decode().strip()
+            os.close(r)
+            time.sleep(0.5)
+            if n and os.path.exists("/tmp/.X11-unix/X" + n):
+                break
+            cls.x.terminate()
+            cls.x.wait()
+        os.environ["DISPLAY"] = ":" + n
         c = cls.app.chrome
         # 크로미움은 켜지면 제 새 판과 구글을 묻는다. 시험에서는 이 PC 밖으로 나가는 길을 통째로 막는다
         c.exe, c.args = EXE, ["--no-sandbox", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost", f"--load-extension={c.folder}", "--disable-gpu"]
@@ -198,6 +205,32 @@ class Chrome(base.House):
         t = self.do("click", text="알림")
         self.assertTrue("다시 열었습니다" in t and "메뉴" in t, t)
         self.assertIn("알림창: 「안녕」", self.do("click", text="알림"))
+
+    def test_16_dead_page(self):
+        """화면 하나가 죽어도(크롬은 살아 있음) 오래 기다리지 않고 보던 주소를 새로 열어 이어 간다."""
+        self.do("open", cid=3, url=self.at + "/menu")
+        h = self.app.browser
+        for idle in (True, False):
+            tab = h.desks[3].cur
+            self.app.chrome.post("cmd", tab=tab, method="Page.crash", params={})
+            if idle:
+                self.until(lambda: tab not in self.app.chrome.tabs)
+            t0 = time.time()
+            t = self.do("look", cid=3)
+            self.assertTrue("다시 열었습니다" in t and "메뉴" in t, t)
+            self.assertLess(time.time() - t0, 10)
+        self.assertIn("알림창: 「안녕」", self.do("click", cid=3, text="알림"))
+
+    def test_17_small_screen(self):
+        """일하는 동안 대화에 지금 화면이 가고, 끝나면 거둔다. 그림은 그 대화가 보는 화면이다."""
+        got, old = [], self.app.browser.emit
+        self.app.browser.emit = lambda c, k, d: (got.append((c, d)) if k == "page" else None, old(c, k, d))
+        self.addCleanup(setattr, self.app.browser, "emit", old)
+        self.do("open", cid=1, url=self.at + "/talk")
+        self.assertEqual((got[0][0], got[0][1]["url"], got[0][1]["shot"], got[-1]), (1, self.at + "/talk", "/api/chrome/shot?conv=1", (1, {"done": True})))
+        r, b = self.raw("GET", "/api/chrome/shot?conv=1&n=3")
+        self.assertTrue(r.status == 200 and b[:2] == b"\xff\xd8")
+        self.assertEqual(self.raw("GET", "/api/chrome/shot?conv=99")[0].status, 400)
 
     def test_10_human(self):
         """사람 확인: 자리를 띄우고 기다리는 동안 다른 대화는 계속되고, 누르신 자리가 그 창으로 가고, 하던 일을 이어 간다."""

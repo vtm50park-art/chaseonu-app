@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 
+import eyes
 import hands
 
 from . import front, graph, guard, plan, png, shot, video, why
@@ -212,6 +213,7 @@ class Run:
     def __init__(self, box, j, stop):
         self.box, self.kit, self.j, self.S, self.stop, self.eng = box, box.kit, j, j["S"], stop, box.kit.engine
         self.told, self.graphs, self.nodes, self.quiet, self.blind = 0.0, {}, {}, False, set()
+        self.made = []      # 엔진 폴더에 남은 것들
 
     # ---------------------------------------------------------------- 진행
     def stage(self, k, extra=""):
@@ -235,6 +237,7 @@ class Run:
         """그래프 하나를 돌리고 걸린 시간을 적는다."""
         t = time.time()
         out = self.eng.run(wf, self.stop, self.hear)
+        self.made += [x for v in out.values() for x in v if isinstance(x, dict)]
         self.graphs[name] = json.loads(json.dumps(wf))
         self.j["times"][name] = round(self.j["times"].get(name, 0) + time.time() - t, 1)
         return out
@@ -266,6 +269,7 @@ class Run:
     def go(self):
         j = self.j
         try:
+            self.seen()
             why_not = "" if self.S.get("away") else self.kit.wake(self.stop, lambda t: j.update(stage_label=t) or self.box.tell(j))
             if self.stop.is_set():
                 raise why.Stop()
@@ -352,6 +356,7 @@ class Run:
         raw, name, seed = self.framed(raw, name, seed)
         first = raw
         if S["stages"][-1] not in ("base", "control"):
+            self.look(raw)
             self.j["preview"] = self.step(f"{self.j['id']}_{n}_base", png.clean(raw))
         for k in S["stages"]:
             if k in ("control", "base"):
@@ -493,6 +498,23 @@ class Run:
                 return False, "원래 손이 더 자연스러워 그대로 두었습니다"
         return True, "손을 다듬었습니다"
 
+    def look(self, raw):
+        """화면이나 폴더에 가기 전에 본다. 걸리면 엔진에 남은 것까지 지우고 멈춘다."""
+        no = eyes.output(raw, self.words())
+        if no:
+            eyes.wipe_named(self.kit.cfg, self.made)
+            raise why.guard() if no == eyes.SAY else why.Why("engine", no, "")
+
+    def words(self) -> str:
+        S = self.S
+        return "\n".join(str(x) for x in (S.get("said"), S.get("positive"), *[v for c in S.get("cuts") or [] if isinstance(c, dict) for v in (c.get("positive"), c.get("prompt"))]) if x)
+
+    def seen(self):
+        """참고 그림: 미성년으로 보이면 성적인 만들기에 쓰지 않는다."""
+        S = self.S
+        if eyes.refs(self.words(), [*((S.get("person") or {}).get("paths") or []), (S.get("control") or {}).get("path"), S.get("image"), S.get("end"), S.get("custom_image")]):
+            raise why.guard()
+
     def step(self, i, raw, ext=".png") -> str:
         p = os.path.join(self.box.steps, i + ext)
         with open(p, "wb") as f:
@@ -510,6 +532,7 @@ class Run:
                 "times": self.j["times"], "elapsed": round(time.time() - self.j["started"], 1)}
 
     def put(self, raw, ext, w, h, seed, first=None, poster=None, **more) -> dict:
+        self.look(raw)
         tag = f"{self.j['id']}_{secrets.token_hex(3)}"
         for k, b in (("before", png.clean(first) if first is not None and first is not raw and not self.j["pair"] else None), ("poster", poster)):
             if b:
@@ -584,6 +607,7 @@ class Film:
             mid = self.eng.get(o["가운데 장면"][0])
             if png.flat(mid):
                 raise why.Why("model", "검거나 한 색뿐인 영상이 나왔습니다. 모델과 VAE 가 맞지 않거나 이 그래픽카드가 그 정밀도를 다루지 못할 때 그렇습니다", "다른 판(fp16 · Q8)을 고르면 됩니다")
+            r.look(mid)
             r.j["preview"] = r.step(f"{r.j['id']}_clip{c['n']}", mid)
             last = {"item": o["끝 장면"][0]}
             ref = ref or {"item": o["가운데 장면"][0]}

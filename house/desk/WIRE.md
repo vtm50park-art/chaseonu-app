@@ -1,16 +1,12 @@
 # 책상 붙이기 — 보관함 · 보기와 읽기 · 긴 글
 
-붙이는 일은 `wire.py` 의 `attach(app)` 이 한다. `app.py` 가 저절로 부른다. 아래 셋만 다른 파일에서 손보면 다 맞물린다.
+붙이는 일은 `wire.py` 의 `attach(app)` 이 한다. `app.py` 가 저절로 부른다.
 
-## 1. 다른 파일에서 할 것
-1. **`app.py` 의 길 한 줄.** `/api/look` 은 꾸밈(`r_look`)이 먼저 받으므로 보기가 닿지 않는다. `route()` 의 `fn = getattr(…)` 다음에:
-   ```python
-   if p[0] == "look" and (how == "POST" or len(p) > 1):      # 보기와 읽기. GET · PUT /api/look 은 꾸밈
-       fn = None
-   ```
-   이 줄이 없어도 같은 일이 `/api/see` 로 된다(`/api/look` 자리에 `see` 를 넣으면 똑같다).
-2. **`toolbox.py` 의 `BASE`** 끝에 `"watch", "read_doc", "archive_find"` 를 더하면 두뇌가 바로 부른다. 없으면 「도구 더 열기」의 `desk` 묶음에서 부른다. 긴 글 `book` 은 묶음에 두면 된다.
-3. **`setup.ps1`** 의 `"playwright", "pillow"` 를 받는 줄에 `"pypdfium2", "yt-dlp", "faster-whisper"` 를 더한다.
+## 1. 다른 파일에 붙어 있는 것
+- `app.py` `route()`: `/api/look` 의 GET · PUT 은 꾸밈, POST 와 `/api/look/…` 은 보기로 간다. `/api/see` 도 같은 일을 한다.
+- `toolbox.py` `BASE`: `watch` `read_doc` `archive_find` 는 늘 싣고, 긴 글 `book` 은 「도구 더 열기」의 `desk` 묶음에 있다.
+- `setup.ps1` 「문서와 링크 읽기」 단계: pypdfium2 · yt-dlp · faster-whisper.
+- 지키는 줄은 `kids.py` 하나다. `common.fair` 도 그것을 가리킨다.
 
 ## 2. 깔 것
 | 무엇 | 한 줄 | 없으면 |

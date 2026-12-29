@@ -237,6 +237,21 @@ class Rest(base.House):
         self.until(lambda: "max-age" in self.raw("GET", s + "?w=600")[0].getheader("Cache-Control"))
         self.assertEqual(self.raw("GET", s + "?w=600")[1], b"not a picture")
 
+    def test_topview_price(self):
+        """탑뷰 견적은 값을 req 안에 넣어 묻고, 견적 번호로 만들 때는 그때 들은 값을 쓴다."""
+        import credit
+        got = []
+
+        class Srv:
+            @staticmethod
+            def _rpc(_m, p, limit=0):
+                got.append(p)
+                return {"content": [{"type": "text", "text": json.dumps({"result": {"estimatedCredits": 9, "estimatedPayableCredits": 8.4}})}]}
+        t = credit.estimate(self.app.cfg, Srv, "topview", "topview_generate_video", {"req": {"taskType": "omni_reference", "model": "m", "resolution": "720", "duration": 12, "prompt": "바다", "inputImages": [{}, {}]}})
+        self.assertEqual((t, got[0]), ("약 8 크레딧", {"name": "topview_estimate_task_credits", "arguments": {"req": {"model": "m", "resolution": "720", "duration": 12, "taskType": "omni_reference", "inputImageCount": 2}}}))
+        credit.heard("topview_quote_creation", {"structuredContent": {"quoteId": "q1", "price": {"estimatedCredits": 21}}})
+        self.assertEqual([credit.estimate(self.app.cfg, Srv, "topview", "topview_submit_creation", {"req": {"quoteId": q, "idempotencyKey": "k"}}) for q in ("q1", "q2")], ["약 21 크레딧", "모름"])
+
     def test_brain_pair(self):
         """state 의 두뇌 짝: 이 PC 에 있는 것만, 깊은 것 먼저."""
         got = lambda: (setattr(self.app.eng, "seen_pair", (0.0, [])), self.call("GET", "/api/state")["brain"]["pair"])[1]      # noqa: E731

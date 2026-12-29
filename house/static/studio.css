@@ -128,5 +128,11 @@
 @container (max-height:270px){.frame>p,.who-in{display:none}}
 .two.small+.days{border-left:1px solid var(--line2);margin-left:6px;padding-left:6px}
 
-.blank{position:absolute;inset:0;display:block;background:linear-gradient(180deg,transparent 40%,color-mix(in srgb,var(--up) 45%,transparent)),var(--blank,none) var(--bx,62%) 42%/230% auto,var(--up2)}
-.pre:nth-child(3n) .blank{--bx:20%}.pre:nth-child(3n+1) .blank{--bx:86%}.hand .bare{background:var(--blank,none) 60% 40%/300% auto,var(--up2)}
+/* 아직 찍은 견본이 없는 자리: 어두운 바탕에 이름만 */
+.bare-shot{position:absolute;inset:0;display:block;background:linear-gradient(180deg,#24262b,#141518)}
+.pre-b:has(.bare-shot)>span{background:none}.hand.bare{background:linear-gradient(180deg,#24262b,#141518)}
+/* 가운데는 방이 그대로 보이고, 글이 놓이는 줄만 받친다 */
+#stage:is([data-view=studio],[data-view=bench])::before{background:color-mix(in srgb,var(--bg) calc(var(--v-home)*100%),transparent)}
+.st-mid{background:none}.st-bar{background:var(--side);background-image:var(--leather);margin:0 calc(-1*clamp(12px,2cqw,26px));padding-inline:clamp(12px,2cqw,26px);border-bottom:1px solid var(--line)}
+@container studio (max-width:560px){.st-bar{margin:0 -10px;padding:0 10px 0 18px}}
+.frame .bare-shot{background:linear-gradient(180deg,#1b1d21,#101114)}.frame .first{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:0 12% 8%;font-weight:560;font-size:1.05rem;color:var(--ink);text-wrap:balance}

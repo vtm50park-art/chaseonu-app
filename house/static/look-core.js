@@ -77,7 +77,7 @@
     // 덮개: 본 적 없는 그림이면 가장 나쁜 경우로 잡아 둔다.
     const has = l.bg.kind !== 'none' && l.bg.kind !== 'color', bad = t.light ? [0, 0, 0] : white;
     set('v-read', has ? Math.max(veil([ink, dim, gold], bg, (seen && seen.all) || bad), l.bg.dim).toFixed(2) : '1');
-    set('v-name', has ? veil([ink, dim], bg, (seen && seen.home) || bad).toFixed(2) : '0');
+    set('v-name', has ? veil([ink], bg, (seen && seen.home) || bad).toFixed(2) : '0');
     set('v-home', has ? l.bg.dim.toFixed(2) : '0');
   }
 
@@ -87,7 +87,7 @@
     const n = 110, hold = document.getElementById('bg'), bx = hold.offsetLeft, vw = hold.offsetWidth, vh = hold.offsetHeight, nw = el.naturalWidth || el.videoWidth, nh = el.naturalHeight || el.videoHeight;
     if (!nw || !nh || !vw || !vh) return null;
     if (!pen) { const c = document.createElement('canvas'); c.width = c.height = n; pen = c.getContext('2d', { willReadFrequently: true }); }
-    const k = Math.max(vw / nw, vh / nh), ox = (vw - nw * k) / 2, oy = (vh - nh * k) / 2; let r = rect || { left: bx, top: 0, width: vw, height: vh };
+    const k = Math.max(vw / nw, vh / nh), ox = (vw - nw * k) / 2, oy = (vh - nh * k) / 2 - (parseFloat(hold.style.getPropertyValue('--lift')) || 0) * vh / 100; let r = rect || { left: bx, top: 0, width: vw, height: vh };
     const wk = parseFloat(hold.style.getPropertyValue('--walk')) || 1; if (rect && wk !== 1) { const cx = bx + vw / 2, cy = vh * .54; r = { left: cx + (rect.left - cx) / wk, top: cy + (rect.top - cy) / wk, width: rect.width / wk, height: rect.height / wk }; }
     pen.fillStyle = str(hex(D.themes[themeId(look)].bg)); pen.fillRect(0, 0, n, n);
     try { const fx = n / r.width, fy = n / r.height; pen.drawImage(el, (ox + bx - r.left) * fx, (oy - r.top) * fy, nw * k * fx, nh * k * fy); } catch (e) { return null; }
@@ -101,7 +101,7 @@
   const column = () => { const s = document.getElementById('stage'), r = s && s.getBoundingClientRect(); if (!r || r.width < 1000 || s.dataset.view !== 'chat') return null; const t = document.getElementById('dock').getBoundingClientRect(); return t.width ? { left: t.left - 14, top: r.top, width: t.width + 28, height: r.height } : null; };
   const box = id => { const e = document.getElementById(id), r = e && e.getBoundingClientRect(); return r && r.width > 4 && r.height > 4 ? r : null; };
   // 지금 화면에서 사진 위에 바로 놓이는 큰 글자 자리.
-  const heads = () => { const s = document.getElementById('stage'), v = s && s.dataset.view; if (!v || v === 'chat') return union(document.querySelectorAll('#helloText>*')); const h = document.querySelector(`#${v} .hall h1`), r = h && h.getBoundingClientRect(); if (!r || !r.width) return null; const t = s.getBoundingClientRect().top; root.style.setProperty('--hb', Math.round(r.bottom - t + (h.closest('.page').scrollTop || 0)) + 'px'); root.style.setProperty('--hr', Math.round(r.right - s.getBoundingClientRect().left) + 'px'); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+  const heads = () => { const s = document.getElementById('stage'), v = s && s.dataset.view; if (!v || v === 'chat') return union(document.querySelectorAll('#helloText>*')); const h = document.querySelector(`#${v} .hall h1`), g = h && document.createRange(), r = h && (g.selectNodeContents(h), g.getBoundingClientRect()); if (!r || !r.width) return null; const t = s.getBoundingClientRect().top; root.style.setProperty('--hb', Math.round(r.bottom - t + (h.closest('.page').scrollTop || 0)) + 'px'); root.style.setProperty('--hr', Math.round(r.right - s.getBoundingClientRect().left) + 'px'); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
   function measure(grow) {
     let el = document.querySelector('#bg>.now'); if (!el) return; if (el.tagName === 'PICTURE') el = el.querySelector('img');
     const light = D.themes[themeId(look)].light, all0 = spotAt(el, light, column()), home0 = spotAt(el, light, heads());
@@ -135,7 +135,7 @@
     const mine = l.bg.kind === 'scene' && !l.bg.url && room && row(room, 'w') && !D.themes[themeId(l)].light ? room : '';
     if (l.bg.kind === 'scene') url = mine ? `/static/scenes/${mine}.svg` : l.bg.url || `/static/scenes/${D.themes[themeId(l)].scene}.svg`;
     else if (l.bg.kind === 'image' || l.bg.kind === 'video') url = l.bg.url;
-    const tn = row(url.startsWith('/static/scenes/') ? url.slice(15, -4) : 'lobby', 'w'); root.style.setProperty('--blank', tn ? `url(${tn.b})` : 'none');
+    const tn = row(D.themes[themeId(l)].scene, 'w') || row('lobby', 'w'); root.style.setProperty('--blank', tn ? `url(${tn.b})` : 'none');
     const key = l.bg.kind + '|' + url + '|' + themeId(l);
     root.style.setProperty('--blur', l.bg.blur + 'px');
     root.dataset.bg = url ? l.bg.kind : 'none';
@@ -169,7 +169,8 @@
     if (sheet) try { sheet.replaceSync(l.css.replace(/@import[^;]*;?/gi, '').replace(/url\(\s*(['"]?)\s*(?:[a-z][a-z0-9+.-]*:)?\/\//gi, 'url($1about:')); } catch (e) {}
     const name = l.name; document.title = name;
     document.querySelectorAll('[data-name]').forEach(n => { n.textContent = n.dataset.say || name; n.classList.toggle('saying', !!n.dataset.say); });
-    document.querySelectorAll('[data-greeting]').forEach(n => { n.textContent = l.greeting; n.hidden = !l.greeting; });
+    let call = D.who.call; try { call = localStorage.getItem('house.call') || call; } catch (e) {}
+    document.querySelectorAll('[data-hail]').forEach(n => { n.textContent = n.dataset.say || l.greeting || `${call}, 오셨습니까?`; n.classList.toggle('saying', !!n.dataset.say); });
     document.querySelectorAll('[data-face]:not(html)').forEach(n => {
       if (n.dataset.face === 'full' && l.face !== 'big') { n.replaceChildren(); delete n.dataset.src; return; }
       const on = l.avatar || D.who[n.dataset.face || 'face'];
@@ -188,7 +189,7 @@
     get: () => structuredClone(look), face: () => look.avatar || D.who.face,
     set(x, keep = true) { if (plain) return; look = clean(x); if (keep) try { localStorage.setItem('house.look', JSON.stringify(look)); localStorage.setItem('house.face', look.face); } catch (e) {} paint(); },
     paint, measure: again, pic, has: n => !!row(n, 'w'), own: n => !!PH[n],
-    room(n) { if (n === room) return; room = n; backdrop(look); again(); }
+    room(n) { if (n === room) return; room = n; const h = document.getElementById('bg'); const up = ['store', 'shelf', 'teach', 'archive', 'books'].includes(n); if (h) { h.style.setProperty('--lift', up ? '26' : '0'); h.classList.toggle('lift', up); } backdrop(look); again(); }
   };
   if (!plain) try { const s = JSON.parse(localStorage.getItem('house.look')); if (s) look = clean(s); } catch (e) {}
   paint();

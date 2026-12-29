@@ -72,13 +72,15 @@ async function tell(id, act) { try { await api('/api/store/jobs/' + encodeURICom
 
 function stream() {
   if (es) es.close(); es = new EventSource('/api/events');
-  es.onopen = () => { tries = 0; jobsNow(); dispatchEvent(new CustomEvent('house:studio')); dispatchEvent(new CustomEvent('house:benchnews')); };
+  es.onopen = () => { tries = 0; jobsNow(); dispatchEvent(new CustomEvent('house:studio')); dispatchEvent(new CustomEvent('house:benchnews')); dispatchEvent(new CustomEvent('house:book')); };
   es.onerror = () => { es && es.close(); clearTimeout(stream.t); stream.t = setTimeout(stream, Math.min(10000, 600 * 2 ** tries++)); };
   const on = (k, f) => es.addEventListener(k, e => { try { f(JSON.parse(e.data)); } catch (x) {} });
   on('job', d => job(d.job || d));
-  on('look', d => { const l = d.look || d; dispatchEvent(new CustomEvent('house:saidlook', { detail: l })); });
+  on('look', d => { if (d.job || d.delta != null || d.clear) { dispatchEvent(new CustomEvent('house:see', { detail: d })); return; } const l = d.look || d; dispatchEvent(new CustomEvent('house:saidlook', { detail: l })); });
   const again = () => { clearTimeout(again.t); again.t = setTimeout(() => loadShelf().then(() => { if (view === 'shelf') paintShelf(); marks(); }), 180); }; on('shelf', again); on('slots', d => { slotNow = d.slots || slotNow; again(); view === 'shelf' && loadSets(); }); on('learned', () => dispatchEvent(new Event('house:learned'))); on('sets', () => view === 'shelf' && loadSets());
   on('hello', () => dispatchEvent(new Event('house:hello')));
+  on('archive', d => dispatchEvent(new CustomEvent('house:kept', { detail: d }))); on('shelves', d => dispatchEvent(new CustomEvent('house:kept', { detail: d })));
+  on('book', d => dispatchEvent(new CustomEvent('house:book', { detail: d }))); on('human', d => dispatchEvent(new CustomEvent('house:human', { detail: d.human })));
   on('bench', d => dispatchEvent(new CustomEvent('house:benchnews', { detail: d })));
   on('studio', d => dispatchEvent(new CustomEvent('house:studio', { detail: d })));
   on('brain', () => dispatchEvent(new Event('house:brain')));

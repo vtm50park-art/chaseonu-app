@@ -18,6 +18,7 @@ import threading
 import time
 
 import credit
+import eyes
 import kids
 from sites import Say
 
@@ -206,6 +207,8 @@ class Shots:
                     continue
                 try:
                     D.guard(full_prompt(s), s.get("line"), s.get("negative") and "")
+                    if eyes.refs(full_prompt(s), [self.b.file(r) for r in s.get("refs") or []]):      # 참고 그림
+                        raise Say(kids.SAY)
                     if s["tool"] != "local":
                         if not self.b.connected(s["tool"]):
                             raise Say(f"{O.NAME[s['tool']]} 을 이으면 이 컷이 만들어집니다. 「{O.NAME[s['tool']]} 이어 줘」라고 말씀하시면 됩니다")

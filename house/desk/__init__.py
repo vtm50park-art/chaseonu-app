@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -26,7 +27,7 @@ def _obj(req=(), **p) -> dict:
 class Desk:
     def __init__(self, data_dir, root, mind, files, emit, log, ffmpeg="", house=None, python="", whisper="", whisper_model="", hear_model="large-v3-turbo", ytdlp="", chrome=None, chrome_exe="", skip=(), idle=20.0, wake=None, wait=90.0):
         """data_dir = 저장소와 작은 그림 자리 · root = 보관함 폴더 · mind = 두뇌와 눈 · files = 집의 파일 장부 · emit(이름, 값) = 전체 흐름"""
-        self.dir, self.mind, self.files, self.wait_sec, self.root = os.path.join(data_dir, "desk"), mind, files, wait, root
+        self.dir, self.mind, self.files, self.wait_sec, self.root, self.house = os.path.join(data_dir, "desk"), mind, files, wait, root, house
         self.db = DB(os.path.join(self.dir, "desk.db"), NOTES + archive.SCHEMA + look.SCHEMA + books.SCHEMA)
         ff = FF(ffmpeg)
         self.ears = watch.Tools(ff, python, ytdlp, whisper, whisper_model, hear_model, os.path.join(data_dir, "models", "whisper"))
@@ -63,7 +64,7 @@ class Desk:
             return None
         if p[1:] == [""]:
             p = p[:1]
-        if any(not x.isdigit() for x in p[1:2]) and not (p[0] == "look" and p[1] == "jobs"):
+        if any(not x.isdigit() for x in p[1:2]) and not (p[0] == "look" and p[1] in ("jobs", "page")):
             return None
         return f(how, p[1:], q, body() if how in ("POST", "PUT", "PATCH", "DELETE") else {})
 
@@ -95,6 +96,9 @@ class Desk:
             return {"ok": True, "job": j["id"], "item": j}
         if p[0] == "jobs":
             return k.list()
+        if p[0] == "page":
+            f = self.files.get(str(q.get("file") or "").rsplit("/", 1)[-1])
+            return k.page(f["path"], int(q["n"]) if str(q.get("n") or "").isdigit() else 1) if f and os.path.isfile(f["path"]) else None
         if len(p) > 1:
             return {"ok": k.do(p[0], p[1])} if how == "POST" and p[1] in ("stop", "again") else None
         j = k.get(p[0]) if how == "GET" else None
@@ -173,13 +177,31 @@ class Desk:
             return f["path"]
         if n and os.path.isfile(n):
             return n
-        hit = [x for x in self.archive.find(n, n=2)["items"] if n in (x["title"], str(x["id"]))] if n else []
         r = self.db.one("SELECT path FROM items WHERE id=?", (int(n),)) if n.isdigit() else None
         if r and os.path.isfile(r["path"]):
             return r["path"]
-        if hit:
-            return self.archive.get(hit[0]["id"])["path"]
+        got = self._named(os.path.basename(n.replace("\\", "/")), turn) if n else []
+        if got:
+            if len(got) > 1 and isinstance(turn, dict):
+                turn["said"] = f"「{n}」 이름이 {len(got)}개라 가장 최근 것({got[0][0]})을 열었다. 답할 때 이 이름을 말한다"
+            return got[0][1]
         raise Say("그 파일을 찾는 데서 멈췄습니다. 전체 경로나 보관함 번호를 적으면 엽니다")
+
+    def _named(self, name, turn) -> list:
+        """이름만으로 찾기: 이 대화에 붙인 것 → 보관함(제목과 넣을 때의 이름). 새것부터 [(이름, 자리)]."""
+        stem, ext = os.path.splitext(name.lower())
+        same = lambda x, path="": str(x or "").lower() in (name.lower(), stem) and (not ext or str(x).lower().endswith(ext) or path.lower().endswith(ext)) or not ext and os.path.splitext(str(x or "").lower())[0] == stem      # noqa: E731
+        rows = self.house.q("SELECT files FROM messages WHERE conv_id=? ORDER BY id DESC", (turn.get("cid") or 0,)) if self.house and isinstance(turn, dict) else []
+        out = [(f["name"], f["path"], 0) for r in rows for f in reversed(json.loads(r["files"] or "[]")) if f.get("path") and same(f.get("name"), f["path"])]
+        if not any(os.path.isfile(x[1]) for x in out):
+            out = [(r["title"], r["path"], r["at"]) for r in self.db.q("SELECT title, path, at FROM items WHERE gone=0 AND hide=0") if same(r["title"], r["path"]) or same(os.path.basename(r["path"]))]
+            out += [(r["title"], r["path"], r["created_at"]) for r in (self.house.q("SELECT * FROM files") if self.house else []) if same(r["title"], r["path"]) and not self.archive.inner(r["path"])]
+            out.sort(key=lambda x: -x[2])
+        got = {}
+        for n, p, at in out:
+            if os.path.isfile(p):      # 보관함의 사본은 같은 것 하나로
+                got.setdefault((os.path.getsize(p), kind_of(p)), (n + (time.strftime(" · %m월 %d일 %H:%M", time.localtime(at)) if at else ""), p))
+        return list(got.values())
 
     def tools(self) -> dict:
         out = {}
@@ -187,7 +209,9 @@ class Desk:
         def add(name, label, desc, schema, run):
             def go(a, turn):
                 try:
-                    return run(a, turn)
+                    turn = dict(turn)
+                    r = run(a, turn)
+                    return dict(r, text=turn["said"] + "\n" + r["text"]) if turn.get("said") and r.get("text") else r
                 except Say as e:
                     return {"ok": False, "text": str(e), "summary": flat(e, 120)}
             out[name] = {"label": label, "desc": desc, "schema": schema, "run": go}
@@ -219,6 +243,7 @@ class Desk:
                 if not urls and not fs:
                     fs = [p for p in turn.get("images") or [] if os.path.isfile(p)][-8:]
                 j = k.add(urls, fs, a.get("ask") or "", plain=True)
+            turn.get("mark", int)(j["id"])
             with self._hold(turn.get("cid")):
                 return told(k.wait(j["id"], turn["stop"], self.wait_sec, turn.get("tell")))
         add("watch", "보고 듣기", "영상 링크(유튜브 · 쇼츠 · 인스타 · 틱톡 · 영상 주소)나 영상 · 소리 · 사진 파일을 끝까지 보고 듣는다. 컷 길이 · 카메라 · 빛 · 색 · 말이 시각과 함께 온다. ask 는 무엇을 볼지. 오래 걸리면 job 번호를 주고, 그 번호로 나중에 결과를 읽는다",
@@ -233,7 +258,9 @@ class Desk:
             whole = a.get("all") or a.get("ask") and look.ALL.search(str(a["ask"])) and not a.get("pages")
             with self._hold(turn.get("cid")):
                 if whole:
-                    return told(self.look.wait(self.look.add("", [path], a.get("ask") or "", plain=True)["id"], turn["stop"], self.wait_sec, turn.get("tell")))
+                    j = self.look.add("", [path], a.get("ask") or "", plain=True)
+                    turn.get("mark", int)(j["id"])
+                    return told(self.look.wait(j["id"], turn["stop"], self.wait_sec, turn.get("tell")))
                 j = {"id": 0, "stop": turn["stop"], "src": {}, "ask": "", "kind": "doc", "title": os.path.basename(path), "state": "run", "body": {"text": "", "at": None, "note": ""}, "told": 0.0, "dir": os.path.join(self.dir, "look", f"t{threading.get_ident()}")}
                 try:
                     t = self.look.read(path, str(a.get("pages") or ""), str(a.get("ask") or ""), j)

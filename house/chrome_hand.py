@@ -19,7 +19,7 @@ import urllib.parse
 import conf
 import credit
 import kids
-from chrome import LOST, Trouble
+from chrome import DEAD, SILENT, LOST, Trouble
 from sites import Say
 
 with open(os.path.join(conf.HOUSE, "chrome_page.js"), encoding="utf-8") as _f:
@@ -35,7 +35,7 @@ class Desk:
     """대화방 하나의 크롬 책상: 쓰는 탭들과 지금 보는 탭."""
 
     def __init__(self, cid):
-        self.cid, self.lock, self.tabs, self.cur, self.items, self.scale = cid, threading.RLock(), [], None, [], (1280, 800)
+        self.cid, self.lock, self.tabs, self.cur, self.items, self.scale, self.url = cid, threading.RLock(), [], None, [], (1280, 800), ""
 
 
 class Tab:
@@ -347,25 +347,29 @@ class Hand:
 
     # ---------------------------------------------------------------- 마우스 · 자판
     def _m(self, tab, kind, x, y, **p):
-        self.link.post("cmd", tab=tab, method="Input.dispatchMouseEvent", params=dict({"type": kind, "x": x, "y": y, "button": "none", "clickCount": 0}, **p))
+        return self.link.post("cmd", tab=tab, method="Input.dispatchMouseEvent", params=dict({"type": kind, "x": x, "y": y, "button": "none", "clickCount": 0}, **p))
+
+    def _done(self, tab, w, sec=15):
+        """화면이 그 누름을 다 받아들일 때까지(바쁜 PC 에서 「안 바뀌었다」 고 잘못 보고 또 누르지 않게). 확인창이 뜨면 답이 오지 않으므로 거기서 그친다."""
+        end = time.time() + sec
+        while not w["ev"].wait(0.02) and time.time() < end and not self.tab(tab).dialog and tab in self.link.tabs:
+            pass
 
     def mouse(self, tab, x, y, button="left", times=1, mods=0):
         self._m(tab, "mouseMoved", x, y, modifiers=mods)
         for k in range(1, times + 1):
             for t in ("mousePressed", "mouseReleased"):
-                self._m(tab, t, x, y, button=button, buttons=2 if button == "right" else 1, clickCount=k, modifiers=mods)
-                time.sleep(0.03)
+                self._done(tab, self._m(tab, t, x, y, button=button, buttons=2 if button == "right" else 1, clickCount=k, modifiers=mods))
 
-    def drag_line(self, tab, a, b):
-        """누른 채 옮겨 놓기. 사이트가 끌어 놓기(drag & drop)로 받으면 그 길로 이어 준다."""
+    def drag_line(self, tab, a, b, can=False):
+        """누른 채 옮겨 놓기. 사이트가 끌어 놓기(drag & drop)로 받으면 그 길로 이어 준다. can = 끌리게 만든 것이라 그 알림을 기다린다."""
         held = []
         ear = lambda m, t, _s, p: held.append(p.get("data")) if m == "Input.dragIntercepted" and t == tab else None      # noqa: E731
         self.link.ears.append(ear)
         try:
             self._cdp(tab, "Input.setInterceptDrags", {"enabled": True})
             self._m(tab, "mouseMoved", *a)
-            self._m(tab, "mousePressed", *a, button="left", buttons=1, clickCount=1)
-            time.sleep(0.08)
+            self._done(tab, self._m(tab, "mousePressed", *a, button="left", buttons=1, clickCount=1))
             n, put = 14, False
             for i in range(1, n + 1):
                 p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
@@ -373,13 +377,16 @@ class Hand:
                     self._cdp(tab, "Input.dispatchDragEvent", {"type": "dragOver" if put else "dragEnter", "x": p[0], "y": p[1], "data": held[0]})
                     put = True
                 else:
-                    self._m(tab, "mouseMoved", *p, button="left", buttons=1)
-                time.sleep(0.03)
+                    w = self._m(tab, "mouseMoved", *p, button="left", buttons=1)
+                    end = time.time() + (3.0 if can and i == 3 else 0)
+                    while not held and not w["ev"].wait(0.02) or not held and time.time() < end:
+                        if time.time() > end + 10:
+                            break
+                        time.sleep(0.01)
             if held:
                 for t in ("dragEnter", "dragOver", "drop"):
                     self._cdp(tab, "Input.dispatchDragEvent", {"type": t, "x": b[0], "y": b[1], "data": held[0]})
-            time.sleep(0.05)
-            self._m(tab, "mouseReleased", *b, button="left", buttons=0, clickCount=1)
+            self._done(tab, self._m(tab, "mouseReleased", *b, button="left", buttons=0, clickCount=1))
         finally:
             self.link.ears.remove(ear)
             self.link.post("cmd", tab=tab, method="Input.setInterceptDrags", params={"enabled": False})
@@ -403,20 +410,27 @@ class Hand:
         p = {"key": key, "code": "Key" + k.upper() if len(k) == 1 and k.isalpha() and k.isascii() else "Space" if key == " " else key, "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code, "modifiers": mods}
         do = {"a": "selectAll", "c": "copy", "v": "paste", "x": "cut", "z": "undo"}.get(k.lower()) if mods & 6 else None
         self.link.post("cmd", tab=tab, method="Input.dispatchKeyEvent", params=dict(p, type="keyDown" if text else "rawKeyDown", **({"text": text, "unmodifiedText": text} if text else {}), **({"commands": [do]} if do else {})))
-        self.link.post("cmd", tab=tab, method="Input.dispatchKeyEvent", params=dict(p, type="keyUp"))
+        self._done(tab, self.link.post("cmd", tab=tab, method="Input.dispatchKeyEvent", params=dict(p, type="keyUp")))
 
     # ---------------------------------------------------------------- 탭
     def desk(self, turn) -> Desk:
         with self.lock:
             return self.desks.setdefault(turn["cid"], Desk(turn["cid"]))
 
-    def _tab(self, d, make=True):
+    def _tab(self, d, make=None):
+        """지금 탭. make: True 면 없을 때 새로 연다. 그 밖에는 보던 화면이 사라졌으면 DEAD(run 이 그 주소를 다시 연다)."""
         if d.cur in self.link.tabs:
             return d.cur
+        if not self.link.on.is_set():      # 잇던 줄이 잠깐 끊긴 사이에는 탭 목록이 비어 보인다 — 책상을 비우지 않고 다시 이은 뒤 처음부터
+            e = Trouble(LOST)
+            e.early = True
+            raise e
         d.tabs = [t for t in d.tabs if t in self.link.tabs]
         if d.tabs:
             d.cur = d.tabs[-1]
-        elif make:
+        elif make is not True and d.url.startswith("http"):      # 방금 그 화면이 죽거나 닫혔다
+            raise Trouble(DEAD)
+        elif make is not False:
             v = self.link.ask("new", 20)
             self.link._add(v)
             d.cur = v["tab"]
@@ -442,12 +456,18 @@ class Hand:
             return {"text": "\n".join(out), "summary": f"확인창: {n.dialog[2][:60]}"}
         if n.chooser:
             out.append("파일 고르는 창이 열려 있다. browser_upload(files) 로 올린다")
-        got = self._each(tab, f"({{...__eye.look({400 if more else 160}), text: __eye.text({14000 if more else 5000}), t: document.title}})")
+        end = time.time() + 2.5
+        while True:
+            got = self._each(tab, f"({{...__eye.look({400 if more else 160}), text: __eye.text({14000 if more else 5000}), t: document.title}})")
+            if sum(r["fr"] for _f, r in got) < len(got) or time.time() > end:      # 다른 사이트의 안쪽 화면은 조금 늦게 붙는다
+                break
+            time.sleep(0.15)
         d.items, rows, texts, w, h = [], [], [], 1280, 800
         for f, r in got:
             if f["top"]:
                 w, h, v["title"], v["url"] = r["w"], r["h"], r["t"], f["url"]
                 sy, sh = r["sy"], r["sh"]
+                d.url = f["url"]
             if r["text"]:
                 texts.append((f, r["text"]))
             rows += [(f, i, x) for i, x in enumerate(r["items"])]
@@ -547,10 +567,10 @@ class Hand:
             d.cur, keep = None, d.tabs
             d.tabs = []
             try:
-                self._tab(d)
+                self._tab(d, True)
             finally:
                 d.tabs = [*keep, *d.tabs]
-        tab = self._tab(d)
+        tab = self._tab(d, True)
         no = self.block(url, [], "")
         if no:
             raise Say(no)
@@ -655,7 +675,6 @@ class Hand:
                 return self.select(d, dict(a, value=text), turn, tell)
             if not s["cover"] and x["k"] not in ("날짜칸", "색", "막대"):
                 self.mouse(tab, *self._point(tab, f, s))
-                time.sleep(0.08)
             old = "" if not a.get("add") else self.js(tab, f, f"__eye.val({i})")
             self.js(tab, f, f"__eye.{'focus' if a.get('add') else 'sel'}({i})")
             if x["k"] not in ("날짜칸", "색", "막대"):
@@ -711,9 +730,10 @@ class Hand:
             else:
                 raise Say("어디서(n 이나 x, y) 어디로(to 나 to_x, to_y) 끌지 알려 주세요")
         for _k in range(2):      # 뒤의 것을 보이게 옮기면 앞의 자리도 달라지므로 두 번 잰다
-            at = [self._point(tab, p[0], self.js(tab, p[0], f"__eye.spot({p[1]})")) if isinstance(p[0], dict) else p for p in reversed(ps)][::-1]
+            ss = [self.js(tab, p[0], f"__eye.spot({p[1]})") if isinstance(p[0], dict) else {} for p in reversed(ps)][::-1]
+            at = [self._point(tab, p[0], s) if s else p for p, s in zip(ps, ss)]
         was = self.mark(tab)
-        self.drag_line(tab, *at)
+        self.drag_line(tab, *at, can=bool(ss[0].get("drag")))
         ok = self._moved(tab, was, turn["stop"])
         self.settle(tab, turn["stop"], 5)
         return self.look(d, "끌어다 놓았습니다" if ok else "끌었지만 화면이 그대로입니다. 그림을 보고 x, y 로 끌면 됩니다", picture=not ok)
@@ -781,7 +801,7 @@ class Hand:
             x, y = self._point(tab, f, self.js(tab, f, f"__eye.spot({i})"))
         was = self.mark(tab)
         far = {"top": -10 ** 7, "bottom": 10 ** 7, "up": -d.scale[1] * 0.85}.get(w, d.scale[1] * 0.85)
-        self._m(tab, "mouseWheel", x, y, deltaX=0, deltaY=far)
+        self._done(tab, self._m(tab, "mouseWheel", x, y, deltaX=0, deltaY=far), 3)
         ok = self._moved(tab, was, turn["stop"], 1.2)
         self.settle(tab, turn["stop"], 4)
         return self.look(d, "" if ok else "더 넘어갈 곳이 없습니다")
@@ -858,23 +878,44 @@ class Hand:
     def run(self, name, a, turn, tell) -> dict:
         fn = {"open": self.open, "click": self.click, "type": self.type, "select": self.select, "drag": self.drag, "upload": self.upload, "scroll": self.scroll, "key": self.key, "tabs": self.tabs_, "dialog": self.dialog, "back": self.back, "wait": self.wait}.get(name)
         d = self.desk(turn)
+        try:
+            v = self.link.tabs.get(d.cur) or {}
+            self.emit(d.cid, "page", {"title": v.get("title") or "", "url": str(a.get("url") or v.get("url") or ""), "shot": f"/api/chrome/shot?conv={d.cid}"})
+            return self._run(fn, d, name, a, turn, tell)
+        finally:
+            self.emit(d.cid, "page", {"done": True})
+
+    def now(self, cid) -> bytes:
+        """그 대화가 보고 있는 화면을 작게 한 장."""
+        d = self.desks.get(cid)
+        if not d or d.cur not in self.link.tabs:
+            raise Say("지금 보고 있는 크롬 화면이 없습니다")
+        return base64.b64decode(self._cdp(d.cur, "Page.captureScreenshot", {"format": "jpeg", "quality": 55}, wait=6)["data"])
+
+    def _run(self, fn, d, name, a, turn, tell) -> dict:
         with d.lock:
             for again in (False, True):
                 try:
                     self.link.ready(tell=tell)
+                    if name not in ("open", "tabs") and d.url.startswith("http") and not any(t in self.link.tabs for t in d.tabs):      # 크롬이 닫혔다 켜졌으면 보던 화면부터 다시
+                        return dict(r := self.open(d, {"url": d.url}, turn, tell), text=("화면이 멈춰 있어" if again else "크롬이 닫혀 있어") + " 보던 화면을 다시 열었습니다. 이 화면에서 이어 가면 됩니다\n" + r["text"])
                     if name == "look":
                         tab = self._tab(d, False)
                         self.human(d, tab, turn, tell)
                         return self.look(d, picture=a.get("picture") is True, more=a.get("more") is True)
                     return fn(d, a, turn, tell)
                 except Trouble as e:
-                    lost = not self.link.on.is_set() or str(e) == LOST
+                    if str(e) in (DEAD, SILENT) and not again:      # 크롬은 살아 있는데 그 화면만 멈춤: 치우고 보던 주소를 새로 연다
+                        if d.cur in self.link.tabs and not self.tab(d.cur).dialog:
+                            self.link.bury(d.cur)
+                        continue
+                    lost = not self.link.on.is_set() or str(e) == LOST or "shutting down" in str(e)
                     if again or not lost and "context" not in str(e).lower() and "session" not in str(e).lower() and "바뀌는 중" not in str(e):
                         raise Say(str(e) if re.search("[가-힣]", str(e)) else f"크롬에서 멈췄습니다({str(e)[:160]}). browser_look 으로 화면을 보고 이어 가면 됩니다") from None
                     if lost:
                         self.link.on.wait(8)      # 확장이 스스로 다시 잇는다
                     self.news.pop(d.cur, None)
-                    if name not in ("open", "look", "wait", "scroll", "tabs"):      # 누르기·넣기는 됐는지 모르니 되풀이하지 않고 화면을 본다
+                    if not getattr(e, "early", False) and name not in ("open", "look", "wait", "scroll", "tabs"):      # 누르기·넣기는 됐는지 모르니 되풀이하지 않고 화면을 본다
                         name = "look"
             raise Say(LOST)
 

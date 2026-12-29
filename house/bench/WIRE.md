@@ -1,6 +1,6 @@
 # 작업대와 만드는 법 책장 붙이기
 
-`house/bench/wire.py` 의 `attach(app)` 이 `{routes, tools, close}` 를 돌려준다. app.py 의 `MORE` 가 저절로 붙이므로 더 할 일은 없다. 사진관이 없어도 혼자 켜진다.
+`house/bench/wire.py` 의 `attach(app)` 이 `{routes, tools, close}` 를 돌려준다. app.py 가 저절로 붙이므로 더 할 일은 없다. 사진관이 없어도 혼자 켜진다.
 붙은 뒤 쓸 수 있는 것: `app.bench`(room.Room) · `app.methods`(methods.Methods).
 
 ## 화면 길 (/api/bench/…)

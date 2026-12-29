@@ -70,7 +70,7 @@ class Kit:
     def _chat(self, content, images=(), model="", tokens=400) -> str:
         m = model or self.slots()["brain"]
         r = self.app.eng.ollama("/api/chat", "POST", {"model": m, "stream": False, "think": False, "messages": [{"role": "user", "content": content, **({"images": list(images)} if images else {})}],
-                                                      "options": {"temperature": 0.1, "num_predict": tokens, "num_ctx": int(self.cfg["num_ctx"])}, "keep_alive": self.cfg.get("keep_alive", -1)}, 150)
+                                                      "options": {"temperature": 0.1, "num_predict": tokens, "num_ctx": int(self.cfg["num_ctx"]) if m == self.slots()["brain"] else 8192}, "keep_alive": self.cfg.get("keep_alive", -1)}, 150)
         return re.sub(r"(?s)<think>.*?</think>", "", str((r.get("message") or {}).get("content") or "")).strip()
 
     def english(self, text) -> str:

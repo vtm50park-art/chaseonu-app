@@ -23,7 +23,7 @@ const small1 = v => +(+v).toFixed(2);
 /* 서버 --------------------------------------------------------------- */
 let line = Promise.resolve();
 // 고치기는 차례로 보내고, 답으로 온 작업을 그대로 그린다.
-function act(op, how = {}) { line = line.then(async () => { if (!doc) return; try { const r = await api(`/api/bench/${enc(doc.id)}/do`, 'POST', op); take(r); if (how.pick !== false && r.clips && r.clips.length) { const f = r.clips.at(-1); if (find(f)) pick = f; } made = null; paint(); if (how.say) toast(how.say, { undo: () => back('undo') }); } catch (e) { toast(e.message); paint(); } }); return line; }
+function act(op, how = {}) { line = line.then(async () => { if (!doc) return; try { const r = await api(`/api/bench/${enc(doc.id)}/do`, 'POST', op); take(r.doc || r); if (how.pick !== false && r.clips && r.clips.length) { const f = r.clips.at(-1); if (find(f)) pick = f; } made = null; paint(); if (how.say) toast(how.say, { undo: () => back('undo') }); } catch (e) { toast(e.message); paint(); } }); return line; }
 function back(w) { line = line.then(async () => { try { take(await api(`/api/bench/${enc(doc.id)}/${w}`, 'POST', {})); made = null; paint(); } catch (e) { toast(e.message); } }); return line; }
 function take(r) { const d = r && (r.doc && r.doc.tracks ? { ...r, ...r.doc } : r); if (!d || !d.tracks) return; doc = d; if (pick && !find(pick)) pick = ''; T = Math.min(T, Math.max(0, total())); }
 async function load() { try { list = arr(await api('/api/bench')); if (!list.length) list = [await api('/api/bench', 'POST', { name: '첫 작업' })]; let last = ''; try { last = localStorage.getItem('house.bench') || ''; } catch (e) {} await openDoc((list.find(x => x.id === (doc ? doc.id : last)) || list[0]).id); } catch (e) { toast(e.message); } loadBin(); }

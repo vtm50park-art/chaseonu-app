@@ -4,11 +4,12 @@
 # - 단계마다 「됨 / 안 됨」 한 줄. 끝에 자가 점검 표.
 # - 로그인 · 비밀번호 · 열쇠는 묻지 않는다. 마지막에 어디서 하는지만 적어 준다.
 #   -Root C:\다른자리   모델 · 그림 · 자료가 놓일 자리(기본 C:\chaseonu-house)
-#   -OneBrain           기본 두뇌 하나만 받는다(그냥 돌리면 단추 하나로 오갈 빠른 두뇌까지 둘)
+#   -OneBrain           기본 두뇌와 사진 보는 모델만 받는다(그냥 돌리면 단추 하나로 오갈 빠른 두뇌까지)
 #   -SkipBrain -SkipComfy -SkipCheck   그 단계를 뒤로 미룬다
 param([string]$Root = "C:\chaseonu-house", [switch]$OneBrain, [switch]$SkipBrain, [switch]$SkipComfy, [switch]$SkipCheck)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $OutputEncoding = [Text.Encoding]::UTF8
 $env:PYTHONIOENCODING = "utf-8"
@@ -63,17 +64,56 @@ function Find-Exe([string]$name, [string[]]$places) {
     foreach ($p in $places) { if ($p -and (Test-Path -LiteralPath $p)) { return $p } }
     return $null
 }
-# 이미 있으면 그대로, 없으면 winget 으로 깐다
+# 막 깐 윈도우는 winget 이 들어 있어도 아직 켜지지 않은 때가 있다. 한 번 깨워 본다
+function Have-Winget {
+    if (Get-Command winget -ErrorAction SilentlyContinue) { return $true }
+    try { Add-AppxPackage -RegisterByFamilyName -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" -ErrorAction Stop } catch { }
+    $env:Path += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+    return [bool](Get-Command winget -ErrorAction SilentlyContinue)
+}
+# winget 이 끝내 없을 때: 만든 곳에서 곧바로 받아 조용히 깐다
+function Direct([string]$id) {
+    $dir = Join-Path $env:TEMP "house-setup"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $get = { param($url, $name) $to = Join-Path $dir $name; Write-Host "  받습니다 · $url"; Invoke-WebRequest -Uri $url -OutFile $to -UseBasicParsing; $to }
+    switch ($id) {
+        "Python.Python.3.12" { $f = & $get "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe" "python.exe"; $a = "/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=1" }
+        "Git.Git" {
+            $x = (Invoke-RestMethod -Uri "https://api.github.com/repos/git-for-windows/git/releases/latest").assets | Where-Object { $_.name -match "^Git-[\d.]+-64-bit\.exe$" } | Select-Object -First 1
+            $f = & $get $x.browser_download_url "git.exe"; $a = "/VERYSILENT /NORESTART /SP- /SUPPRESSMSGBOXES"
+        }
+        "Ollama.Ollama" { $f = & $get "https://ollama.com/download/OllamaSetup.exe" "ollama.exe"; $a = "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" }
+        "Google.Chrome" { $m = & $get "https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi" "chrome.msi"; $f = "msiexec.exe"; $a = "/i `"$m`" /qn /norestart" }
+        "Gyan.FFmpeg" {
+            $z = & $get "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" "ffmpeg.zip"
+            Expand-Archive -LiteralPath $z -DestinationPath (Join-Path $dir "ffmpeg") -Force
+            $bin = Join-Path $Root "bin"
+            New-Item -ItemType Directory -Force -Path $bin | Out-Null
+            Get-ChildItem (Join-Path $dir "ffmpeg") -Recurse -Include "ffmpeg.exe", "ffprobe.exe" | Copy-Item -Destination $bin -Force
+            $was = [string][Environment]::GetEnvironmentVariable("Path", "User")
+            if (($was -split ";") -notcontains $bin) { [Environment]::SetEnvironmentVariable("Path", ($was.TrimEnd(";") + ";" + $bin).TrimStart(";"), "User") }
+            return
+        }
+    }
+    $p = Start-Process -FilePath $f -ArgumentList $a -Wait -PassThru
+    Write-Host "  깔기 끝 번호 $($p.ExitCode)"
+}
+# 이미 있으면 그대로, 없으면 winget 으로, 그것도 안 되면 만든 곳에서 곧바로
 function Need([string]$id, [scriptblock]$find) {
     $at = & $find
     if ($at) { return "이미 있음 · $at" }
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        throw "winget 이 아직 없습니다. 마이크로소프트 스토어에서 「앱 설치 관리자」를 받은 뒤 다시 돌리면 이어집니다"
+    $code = "없음"
+    if (Have-Winget) {
+        $code = Run "winget" @("install", "--id", $id, "-e", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity")
+        Refresh-Path
+        $at = & $find
     }
-    $code = Run "winget" @("install", "--id", $id, "-e", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity")
-    Refresh-Path
-    $at = & $find
-    if (-not $at) { throw "winget 이 $code 번으로 끝났습니다($id). 인터넷을 본 뒤 다시 돌리면 이어집니다" }
+    if (-not $at) {
+        Direct $id
+        Refresh-Path
+        $at = & $find
+    }
+    if (-not $at) { throw "winget($code)으로도, 곧바로 받아서도 깔리지 않았습니다($id). 인터넷을 본 뒤 다시 돌리면 이어집니다. 관리자로 연 PowerShell 인지도 봅니다" }
     return "깔았음 · $at"
 }
 function Ollama-Exe { Find-Exe "ollama" @("$env:LOCALAPPDATA\Programs\Ollama\ollama.exe", "$env:ProgramFiles\Ollama\ollama.exe") }
@@ -85,12 +125,12 @@ Write-Host "새 집을 깝니다. 코드 자리: $House · 모델과 자료 자�
 
 Step "파이썬" { Need "Python.Python.3.12" { Find-Python } }
 Step "git" { Need "Git.Git" { Find-Exe "git" @("$env:ProgramFiles\Git\cmd\git.exe") } }
-Step "ffmpeg" { Need "Gyan.FFmpeg" { Find-Exe "ffmpeg" @("$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe") } }
+Step "ffmpeg" { Need "Gyan.FFmpeg" { Find-Exe "ffmpeg" @("$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe", (Join-Path $Root "bin\ffmpeg.exe")) } }
 Step "크롬" { Need "Google.Chrome" { Find-Exe "chrome" @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") } }
 Step "올라마" {
     $say = Need "Ollama.Ollama" { Ollama-Exe }
-    # 두뇌를 메모리에 계속 올려 두고, 둘까지 함께 올려 둔다. 다음에 켜질 올라마부터 쓰인다.
-    $want = @{ OLLAMA_KEEP_ALIVE = "-1"; OLLAMA_MAX_LOADED_MODELS = "2"; OLLAMA_NUM_PARALLEL = "1"; OLLAMA_FLASH_ATTENTION = "1" }
+    # 두뇌를 메모리에 계속 올려 두고, 둘과 사진 보는 모델까지 함께 올려 둔다. 다음에 켜질 올라마부터 쓰인다.
+    $want = @{ OLLAMA_KEEP_ALIVE = "-1"; OLLAMA_MAX_LOADED_MODELS = "3"; OLLAMA_NUM_PARALLEL = "1"; OLLAMA_FLASH_ATTENTION = "1" }
     $new = $false
     foreach ($k in $want.Keys) {
         if (-not [Environment]::GetEnvironmentVariable($k, "User")) {
@@ -134,13 +174,12 @@ Step "새 집" {
     $say
 }
 
-Step "그림 엔진(ComfyUI)" {
-    if ($SkipComfy) { return "이번에는 건너뜀. 다시 돌리면 깔립니다" }
-    $cfg = Read-Config
-    if (Test-Path -LiteralPath (Join-Path $cfg.tools.comfy_dir "main.py")) { return "이미 있음 · $($cfg.tools.comfy_dir)" }
-    $code = Run ([string]$cfg.tools.python) @("-u", (Join-Path $House "app.py"), "--config", $Config, "--comfy")
-    if ($code -ne 0) { throw "깔다가 멈췄습니다(까닭은 바로 위 줄). 받아 둔 것은 남아 있어 다시 돌리면 이어집니다" }
-    "깔았음 · $($cfg.tools.comfy_dir) · 그림 모델은 집 안 창고에서 받습니다"
+Step "문서와 링크 읽기" {
+    $py = [string](Read-Config).tools.python
+    # PDF · 영상 링크 · 받아쓰기. 받아쓰기 모델(약 1.6GB)은 영상을 처음 볼 때 한 번만 받는다
+    $code = Run $py @("-m", "pip", "install", "--upgrade", "--disable-pip-version-check", "pypdfium2", "yt-dlp", "faster-whisper")
+    if ($code -ne 0) { throw "부품을 받다가 멈췄습니다($code). 다시 돌리면 이어집니다. 이것 없이도 대화와 그림은 됩니다" }
+    "PDF · 영상 링크 · 받아쓰기 부품이 있음"
 }
 
 Step "두뇌 받기" {
@@ -150,12 +189,12 @@ Step "두뇌 받기" {
     if (-not $exe) { throw "올라마 단계가 되면 이어집니다" }
     if (-not (Ollama-Up $cfg.ollama_url)) { Start-Process -FilePath $exe -ArgumentList "serve" -WindowStyle Hidden }
     foreach ($i in 1..60) { if (Ollama-Up $cfg.ollama_url) { break }; Start-Sleep -Seconds 1 }
-    $names = @([string]$cfg.model)
+    $names = @([string]$cfg.model, [string]$cfg.eye_model)      # 대화하는 것과 사진 보는 것부터
     if (-not $OneBrain) { $names += @($cfg.brain_pair) }
     foreach ($n in ($names | Where-Object { $_ } | Select-Object -Unique)) {
         $have = @((Invoke-RestMethod -Uri "$($cfg.ollama_url)/api/tags" -TimeoutSec 10).models | ForEach-Object { $_.name })
         if ($have -contains $n) { Write-Host "  이미 있음 · $n"; continue }
-        Write-Host "  받습니다 · $n (수십 GB 라 오래 걸립니다. 끊겨도 받던 데서 이어집니다)"
+        Write-Host "  받습니다 · $n (수 GB ~ 수십 GB 라 오래 걸립니다. 끊겨도 받던 데서 이어집니다)"
         $code = 1
         foreach ($i in 1..5) { & $exe pull $n; $code = $LASTEXITCODE; if ($code -eq 0) { break }; Start-Sleep -Seconds 5 }
         if ($code -ne 0) { throw "$n 을 받다가 멈췄습니다. 다시 돌리면 받던 데서 이어집니다" }
@@ -189,6 +228,15 @@ Step "바탕화면 바로가기" {
     "두 번 누르면 켜지고 화면이 열립니다"
 }
 
+Step "그림 엔진(ComfyUI)" {
+    if ($SkipComfy) { return "이번에는 건너뜀. 다시 돌리면 깔립니다" }
+    $cfg = Read-Config
+    if (Test-Path -LiteralPath (Join-Path $cfg.tools.comfy_dir "main.py")) { return "이미 있음 · $($cfg.tools.comfy_dir)" }
+    $code = Run ([string]$cfg.tools.python) @("-u", (Join-Path $House "app.py"), "--config", $Config, "--comfy")
+    if ($code -ne 0) { throw "깔다가 멈췄습니다(까닭은 바로 위 줄). 받아 둔 것은 남아 있어 다시 돌리면 이어집니다" }
+    "깔았음 · $($cfg.tools.comfy_dir) · 그림 모델은 집 안 창고에서 받습니다"
+}
+
 if (-not $SkipCheck -and (Test-Path -LiteralPath $Config)) {
     Write-Host ""
     Write-Host "== 자가 점검(두뇌 한 마디 · 도구 목록 · 그림 엔진 · 크롬)"
@@ -217,5 +265,5 @@ Write-Host "  1) 바탕화면 「차선우」 → 첫 비밀번호 정하기(이
 Write-Host "  2) 첫 만남에서 부르는 말 · 말투 보기(차선우 · 본부장님으로 되어 있습니다)"
 Write-Host "  3) 필요할 때: 화면의 열쇠(허깅페이스 · Civitai) · 잇기(바깥 도구) · 이 집이 여는 크롬 창에서 사이트 로그인"
 Write-Host "  4) 크롬 손: 화면에서 「크롬 열어 줘」 → 열린 크롬 창에 적힌 세 줄대로 확장을 한 번 넣기(SETUP.md 6번)"
-if (-not $left) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $House "start.ps1") }
+if (Test-Path -LiteralPath $Config) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $House "start.ps1") }
 exit $left

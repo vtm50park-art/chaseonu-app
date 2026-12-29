@@ -19,20 +19,34 @@
 4. 설정 → 전원: 전원을 꽂았을 때 절전 「안 함」. 받는 동안 잠들지 않는다.
 
 ## 3. 새 집 깔기
-시작 단추에서 「PowerShell」을 오른쪽 단추 → 관리자로 열고:
+시작 단추에서 「PowerShell」을 찾아 오른쪽 단추 → **관리자로 실행**하고, 이 한 줄을 붙여 넣는다. git · 파이썬 · winget 이 없어도 된다.
 
 ```powershell
-winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
-# 창을 닫고 새로 연 뒤
-git clone <이 저장소 주소> C:\chaseonu-house\app
+irm https://raw.githubusercontent.com/vtm50park-art/chaseonu-app/new-house/house/get.ps1 | iex
+```
+
+git 을 깔고, 새 집 가지(`new-house`)를 `C:\chaseonu-house\app` 에 받고, `setup.ps1` 까지 이어서 돌린다. 두뇌부터 받고 그림 엔진은 나중에 하려면 앞에 한 줄을 더 적는다.
+
+```powershell
+$env:HOUSE_ARGS = "-SkipComfy"
+irm https://raw.githubusercontent.com/vtm50park-art/chaseonu-app/new-house/house/get.ps1 | iex
+```
+
+git 이 이미 있으면 손으로 해도 같다.
+
+```powershell
+git clone --depth 1 --branch new-house https://github.com/vtm50park-art/chaseonu-app.git C:\chaseonu-house\app
 powershell -ExecutionPolicy Bypass -File C:\chaseonu-house\app\house\setup.ps1
 ```
 
-- 차례: 파이썬 · git · ffmpeg · 크롬 · 올라마 → 새 집 → 그림 엔진(ComfyUI 의 AMD 판) → 기본 두뇌 → 켜질 때 저절로 켜지기 → 바탕화면 바로가기 → 자가 점검.
+- 차례: 파이썬 · git · ffmpeg · 크롬 · 올라마 → 새 집 → 문서와 링크 읽기 → 두뇌(기본 → 사진 보는 모델 → 빠른 두뇌) → 켜질 때 저절로 켜지기 → 바탕화면 바로가기 → 그림 엔진(ComfyUI 의 AMD 판) → 자가 점검 → 집 켜기.
+- 프로그램은 winget 으로 깔고, winget 이 아직 없으면 깨워 보고, 그래도 없으면 만든 곳에서 곧바로 받는다.
+- 그림 엔진이 안 되어도 집은 켜진다. `-SkipComfy` 로 미뤘으면 나중에 `setup.ps1` 을 그냥 한 번 더 돌린다.
 - 단계마다 「됨 / 안 됨」 한 줄이 나온다. **끊기거나 안 된 것이 있으면 같은 줄을 다시 돌린다.** 된 것은 건너뛰고 이어진다.
-- 두뇌는 둘을 받는다: 앞 = 기본(통짜 27B), 뒤 = 훨씬 빠른 것(MoE 35B). 화면의 두뇌 단추로 바로 오간다. 하나만 받으려면 끝에 `-OneBrain`. 받기는 나중에 하려면 `-SkipBrain`, 그림 엔진은 `-SkipComfy`.
+- 두뇌는 둘을 받는다: 앞 = 기본(통짜 27B), 뒤 = 훨씬 빠른 것(MoE 35B). 화면의 두뇌 단추로 바로 오간다. 빠른 것을 빼려면 끝에 `-OneBrain`, 받기는 나중에 하려면 `-SkipBrain`.
+- 사진 보는 모델(`qwen3-vl:8b`)도 함께 받는다. 사진 읽기와 **아이 지키는 줄의 그림 쪽**이 이것으로 선다. 집이 켜질 때 「보는 눈」 자리에 저절로 끼워진다.
 - 그림 모델은 받지 않는다. 집 안 창고에서 고른다.
-- 디스크: 두뇌 둘 약 37GB, 그림 엔진 약 10GB, 그림 모델 하나 약 7~25GB, 영상 모델 한 벌 약 20~60GB.
+- 디스크: 두뇌 둘 약 37GB, 사진 보는 모델 약 6GB, 그림 엔진 약 10GB, 그림 모델 하나 약 7~25GB, 영상 모델 한 벌 약 20~60GB.
 
 ## 4. 처음 열기
 1. 바탕화면 「차선우」 → 첫 비밀번호. **쓰실 분이 이 PC 화면에서 직접 정한다.** 까는 사람은 보지 않는다.
@@ -78,7 +92,7 @@ C:\chaseonu-house\py\Scripts\python.exe C:\chaseonu-house\app\house\app.py --che
 |---|---|
 | 두뇌 한 마디 | 작업 표시줄의 올라마가 켜져 있나 → 두뇌가 받아졌나(`ollama list`) |
 | 도구 목록 | 멈춘 묶음 이름이 적힌다 → `setup.ps1` 을 다시 |
-| 그림 엔진 | 그래픽 드라이버 → `setup.ps1` 을 다시 |
+| 그림 엔진(「할 일」 이면 아직 안 깐 것) | 그래픽 드라이버 → `setup.ps1` 을 다시 |
 | 크롬 이음(「할 일」 이면 6번을 하면 된다) | 전용 크롬 창의 chrome://extensions 에서 「차선우 크롬 손」 이 켜져 있나 |
 
 눈으로 볼 것:

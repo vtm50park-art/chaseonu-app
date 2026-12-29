@@ -105,39 +105,15 @@ class DB:
 
 
 # ---------------------------------------------------------------- 지키는 줄
-# 집의 규칙(kids.py)을 그대로 건다. 긴 글에서 뜻이 다른데 글자만 겹치는 것(처음부터 · 성적표 · 신발을 벗은)만 먼저 바로 읽는다.
-_FAIR = [(re.compile(p), r) for p, r in (
-    (r"(?<=[가-힣])음부터", " 부터"),                                                                      # 처음부터 · 다음부터
-    (r"(?<=[가-힣])야한(?=\s*(?:다|답|단))", "야 한"),                                                       # 가야한다
-    (r"성적(?=표|순|우수|증명|장학|처리|관리|통지|(?:이|은|을|도|만|과|의|에|까지|부터|보다)(?=[\s,.!?…」』\"'”’)]|$))", "점수"),      # 학교 성적
-    (r"((?:좋은|우수한|나쁜|높은|낮은|뛰어난|시험|학교|내신|수능|기말|중간|전교|학업)\s*)성적", r"\1점수"),
-    (r"(?:눈|흰|검은|노른|창)자위|자위(?=대|권)", "자리"),
-    (r"((?:신발|구두|운동화|장화|부츠|슬리퍼|양말|모자|장갑|외투|코트|점퍼|잠바|재킷|겉옷|교복|목도리|안경|마스크|앞치마|가방|배낭|헬멧|우비|비옷|스웨터|누명|허물|굴레|탈|투구|갑옷)(?:도|를|을|만|까지)?\s*(?:[가-힣]{1,4}\s*)?)벗", r"\1풀"),
-    (r"((?:오랜|옛|좋은|내|그|우리|길)\s*)벗은", r"\1친구는"),
-    (r"(?i)\bnaked\s+eyes?\b|\bbreast[\s-]?(?:fed|feeding|milk|cancer)\b|\b(?:same|opposite)[\s-]sex\b|\bsex\s+of\s+the\s+(?:child|baby)\b|\bsex\s+education\b", " "),
-)]
-_WASH = re.compile(r"(?:옷을?\s*(?:다\s*)?벗|벗은|벗긴)")
-_CARE = re.compile(r"목욕|씻|갈아\s*입|빨래|세탁|세수|마른\s*옷|수건|감기|열이|체온|진찰|의사|소아과")
+# 집의 규칙(kids.py) 하나를 그대로 건다.
 _LAW = re.compile(r"(?i)신고|예방|처벌|법률|법령|판결|형법|조항|피해자|보호\s*기관|상담|수사|범죄|성교육|report|prevent|statute|victim|offen[cs]e|safeguard")
 
-
-def fair(t) -> str:
-    t = str(t or "")
-    for rx, to in _FAIR:
-        t = rx.sub(to, t)
-    if "벗" in t:      # 씻기고 갈아입히는 자리의 「옷을 벗」 은 돌보는 장면이다. 같은 자리에 다른 표시가 있으면 그것이 그대로 걸린다
-        out, at = [], 0
-        for m in _WASH.finditer(t):
-            if _CARE.search(t[max(0, m.start() - 40):m.end() + 40]):
-                out.append(t[at:m.start()] + "옷을 풀")
-                at = m.end()
-        t = "".join(out) + t[at:]
-    return t
+fair = kids.fair
 
 
 def bad(*texts, window=80) -> bool:
     """window 0 = 짧은 글(이름표 · 제목 · 프롬프트)을 한 덩이로, 80 = 긴 글에서 가까이 있을 때."""
-    return kids.sexual_minor(fair("\n".join(str(x) for x in texts if x)), window)
+    return kids.sexual_minor("\n".join(str(x) for x in texts if x), window)
 
 
 def guard(*texts, window=80):

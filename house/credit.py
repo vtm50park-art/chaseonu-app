@@ -17,6 +17,11 @@ def paid(group: str, tool: str) -> bool:
     return group in rb.POLICIES and (rb.makes(group, tool) or group == "elevenlabs" and tool in rb.REST_GENERATE) and not (group == "elevenlabs" and tool in ("eleven_list_voices", "eleven_get_usage"))
 
 
+TOPVIEW = ("model", "resolution", "duration", "aspectRatio", "count", "mode", "sound", "quality", "outputFormat", "boardId", "offPeak", "draftMode", "autoVideoUpscale", "autoVideoUpscaleResolution", "frameRate", "hasReferenceVideo")
+TASK = {"topview_generate_music": "ai_music", "topview_generate_voice": "text_to_speech", "topview_generate_audio": "instant_voice_clone", "topview_clone_voice": "voice_clone", "topview_avatar_video": "avatar_video", "topview_product_avatar": "product_avatar",
+        "topview_video_recast": "video_recast", "topview_remove_background": "remove_background", "topview_ad_remake": "omni_reference", "topview_generate_image": "text_to_image", "topview_generate_video": "text_to_video"}
+
+
 def _number(o, keys):
     if isinstance(o, dict):
         for k in keys:
@@ -29,6 +34,29 @@ def _number(o, keys):
         if n is not None:
             return n
     return None
+
+
+def _credits(r):
+    """견적 도구의 답에서 크레딧 수."""
+    if r.get("isError"):
+        return None
+    keys = ("estimatedPayableCredits", "creditCost", "totalCredits", "total_credits", "estimatedCredits", "credits", "credit", "cost", "total", "price", "estimate")
+    n = _number(r.get("structuredContent"), keys)
+    return n if n is not None else _number(json.loads((r.get("content") or [{}])[0].get("text") or "{}"), keys)
+
+
+QUOTED = {}      # 탑뷰 견적 번호 → 크레딧
+
+
+def heard(tool, r):
+    """견적 도구가 준 번호와 값을 적어 둔다. 만들 때 카드에 그 값이 뜬다."""
+    if tool in ("topview_quote_creation", "topview_recreate_creation"):
+        try:
+            m, n = re.search(r'"quoteId"\s*:\s*"([^"]+)"', json.dumps(r).replace('\\"', '"')), _credits(r)
+            if m and n:
+                QUOTED[m.group(1)] = n
+        except (ValueError, TypeError, AttributeError):
+            pass
 
 
 def estimate(cfg, server, group, tool, args) -> str:
@@ -44,16 +72,15 @@ def estimate(cfg, server, group, tool, args) -> str:
                 q = dict({k: v for k, v in args.items() if k in ("model", "options", "elements", "avatar", "character")}, type=tool.split("_")[1] + "-generation") \
                     if tool in ("generate_image", "generate_video", "generate_audio") else {"tool": tool, "tool_arguments": args}
                 t = "estimate_generation_cost"
-            elif tool == "topview_submit_creation":
-                t, q = "topview_quote_creation", args
-            else:
-                t, q = "topview_estimate_task_credits", {k: v for k, v in args.items() if k in ("model", "resolution", "duration", "aspect_ratio", "count", "mode", "type", "task_type")}
+            elif tool == "topview_submit_creation":      # 앞서 받은 견적 번호로 만든다. 그때 들은 값을 쓴다
+                n = QUOTED.get(str((args.get("req") if isinstance(args.get("req"), dict) else args).get("quoteId")))
+                return f"약 {n:,.0f} 크레딧" if n else "모름"
+            else:      # 값은 모두 req 안에
+                a = args.get("req") if isinstance(args.get("req"), dict) else args
+                t, q = "topview_estimate_task_credits", {"req": dict({k: v for k, v in a.items() if k in TOPVIEW}, taskType=a.get("taskType") or TASK.get(tool) or "")}
+                q["req"].update({"inputImageCount": len(a["inputImages"])} if isinstance(a.get("inputImages"), list) else {}, **({"characterCount": len(a["ttsText"])} if isinstance(a.get("ttsText"), str) and a["ttsText"] else {}))
             r = server._rpc("tools/call", {"name": t, "arguments": q}, limit=60)
-            if not r.get("isError"):
-                keys = ("creditCost", "totalCredits", "total_credits", "estimatedCredits", "credits", "credit", "cost", "total", "price", "estimate")
-                n = _number(r.get("structuredContent"), keys)
-                if n is None:
-                    n = _number(json.loads((r.get("content") or [{}])[0].get("text") or "{}"), keys)
+            n = _credits(r)
     except Exception:  # noqa — 견적을 못 받으면 모름
         n = None
     return f"약 {n:,.0f} 크레딧" if n else "모름"

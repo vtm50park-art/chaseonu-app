@@ -136,7 +136,7 @@ class Bench(House):
         self.app.box.servers["kling"] = fake
         on, conn, bring = self.app.box.on, self.app.connected, type(self.app.hands)._bring
 
-        def got(_self, u):
+        def got(_self, u, words=""):
             p = os.path.join(give, os.path.basename(u))
             shutil.copyfile(self.a, p) if u.endswith("gen-2.mp4") else shutil.copyfile(self.b, p)
             return f.add(p)

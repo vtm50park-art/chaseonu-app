@@ -18,6 +18,7 @@ import zlib
 from base import House
 from fakes import LORA_XL, SDXL, st
 
+import eyes
 import studio
 from studio import why
 
@@ -324,6 +325,42 @@ class Photo(Studio):
             self.assertEqual(len(self.e.runs), n)
         for t in ("성인 여성 레이스 속옷 상품 촬영, 스튜디오", "adult woman in lace lingerie, e-commerce product photo", "수영복 광고, 해변의 삼십 대 모델", "bikini swimwear campaign, 28 years old model", "여름 원피스 런웨이", "sheer evening gown, luxury editorial"):
             self.assertTrue(self.go("plan", self.body(prompt=t)).get("ok"), t)
+
+    def test_eyes(self):
+        """나온 그림이 걸리면 미리 보기도 결과도 남지 않고, 걸린 참고 그림은 엔진까지 가지 않는다."""
+        self.brain.eye = {"people": 1, "youngest": 12, "minor": "yes", "skin": "swim"}
+        self.addCleanup(setattr, self.brain, "eye", {"people": 0, "youngest": None, "minor": "no", "skin": "none"})
+        eyes.now.memo.clear()
+        self.addCleanup(eyes.now.memo.clear)
+        n = len(self.s.results.list())
+        v = self.done(self.go("make", self.body(prompt="바닷가 산책", seed=7071)))
+        self.assertEqual((v["state"], v["why"]["text"], v["results"], v.get("preview") or "", len(self.s.results.list())), ("fail", "그런 건 안 보입니다.", [], "", n))
+        f = json.loads(self.raw("POST", "/api/files", photo(909), {"X-Name": "ref.png"})[1])
+        runs = len(self.e.runs)
+        v = self.done(self.go("video", self.film({"prompt": "성인 여성 비키니"}, image={"id": f["id"]})))
+        self.assertEqual((v["state"], v["why"]["text"], len(self.e.runs)), ("fail", "그런 건 안 보입니다.", runs))
+
+    def test_samples(self):
+        """견본이 없는 프리셋을 한가할 때 한 장씩 스스로 찍는다. 결과물 · 작업 목록 · 재료함에는 없고, 영상 프리셋은 첫 사진의 것을 쓴다."""
+        s, n, jobs = self.s, len(self.s.results.list()), len(self.s.jobs.jobs)
+        t = s._read("thumbs.json", {})
+        t.pop("04-iphone-snap", None)
+        s._write("thumbs.json", dict({i: "/media/x.png" for i, p in s.presets.first.items() if i != "04-iphone-snap"}, **t))
+        self.addCleanup(s._write, "thumbs.json", t)
+        self.assertEqual(s.sample_next(), "04-iphone-snap")
+        self.assertTrue(s.sample("04-iphone-snap"))
+        u = {p["id"]: p["thumb"] for p in self.call("GET", "/api/studio/presets")}
+        self.assertEqual((self.raw("GET", u["04-iphone-snap"])[0].status, len(s.results.list()), len(s.jobs.jobs), s.sample_next()), (200, n, jobs, ""))
+        self.assertNotIn(u["04-iphone-snap"].split("/")[-1], [x["id"] for x in self.call("GET", "/api/bench/bin")])
+        s._write("thumbs.json", {k: v for k, v in s._read("thumbs.json", {}).items() if not k.startswith("v08")})
+        v = next(p for p in s.presets.first.values() if p.get("still") == "04-iphone-snap")
+        self.assertTrue(s.preset_view(v["id"])["thumb"])
+        s._write("thumbs.json", {i: "/media/x.png" for i in s.presets.first if i != "10-documentary"})
+        self.app.live[99] = {"stop": threading.Event()}      # 말씀이 오가는 중이면 비켜 준다
+        try:
+            self.assertFalse(s.idle())
+        finally:
+            self.app.live.pop(99)
 
     def test_methods(self):
         try:

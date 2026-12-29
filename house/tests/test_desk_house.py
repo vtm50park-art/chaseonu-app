@@ -109,6 +109,55 @@ class Desk(base.House):
         self.assertEqual(m["text"], "12,000원입니다")
         self.assertIn("영수증 12,000원", self.said(self.brain.asked[-1])[1][0]["content"])
 
+    def test_by_name(self):
+        """이름만 말해도 연다: 이 대화에 붙인 것 → 보관함. 같은 이름이 여럿이면 가장 최근 것을 열고 그 이름을 알려 준다."""
+        up = lambda t: json.loads(self.raw("POST", "/api/files", t.encode(), {"X-Name": "%ED%95%98%EB%82%98.txt"})[1])      # noqa: E731
+        f = [up("첫째 글이다."), up("둘째 글이다. 조금 더 길다.")]
+        self.brain.plan = lambda b: [{"call": ("read_doc", {"file": "하나.txt"})}] if not self.said(b)[1] else ["읽었습니다"]
+        self.talk("하나.txt 읽어 줘", files=[f[0]["id"]])
+        self.assertIn("첫째 글이다", self.said(self.brain.asked[-1])[1][0]["content"])      # 이 대화에 붙인 것이 먼저
+        self.app.db.x("UPDATE files SET created_at=created_at+60 WHERE name=?", (f[1]["id"],))
+        self.talk("하나.txt 읽어 줘")
+        t = self.said(self.brain.asked[-1])[1][0]["content"]
+        self.assertTrue("둘째 글이다" in t and "이름이 2개라 가장 최근 것(하나.txt" in t, t)
+
+    def test_look_number(self):
+        """도구가 연 보기의 번호가 도구 줄에 실린다(진행 흐름과 저장된 줄 모두)."""
+        p = self.d("자료", "긴 글.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("장마가 끝났다. " * 30)
+        self.brain.plan = lambda b: [{"call": ("read_doc", {"file": p, "all": True})}] if "tools" in b and b["tools"] and not self.said(b)[1] else ["장마가 끝난 이야기"]
+        t = self.talk("다 읽고 정리해 줘")["messages"][-1]["tools"][0]
+        self.assertEqual(self.call("GET", f"/api/see/{t['look']}")["state"], "done", t)
+
+    def test_only_finished(self):
+        """재료함과 보관함에는 결과물과 붙이신 것만: 집이 일하다 만든 중간 그림 · 섬네일 · 모션 견본은 없다."""
+        inner = [os.path.join(self.app.cfg["data_dir"], "studio", "steps", "a_face1_a.png"), os.path.join(self.app.cfg["data_dir"], "desk", "thumbs", "7.png")]
+        for n, p in enumerate(inner):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(kit.png(40 + n, 30, 30))
+            self.app.files.add(p)
+        inner += [os.path.realpath(self.app.files.get(s["preview"].split("/")[-1])["path"]) for s in self.call("GET", "/api/bench/motion")["scenes"] if s["preview"]]
+        mine = json.loads(self.raw("POST", "/api/files", kit.png(50, 30, 30), {"X-Name": "mine.png"})[1])
+        self.until(lambda: any(x["title"].startswith("mine") for x in self.app.desk.db.q("SELECT title FROM items")), 20)
+        self.until(lambda: self.app.desk.db.get("sweep", 0) >= self.app.db.one("SELECT MAX(rowid) m FROM files")["m"], 20)
+        bin_ = {os.path.realpath(x["path"]) for x in self.call("GET", "/api/bench/bin")}
+        src = {r["src"] for r in self.app.desk.db.q("SELECT src FROM items")}
+        self.assertGreater(len(inner), 2)
+        self.assertFalse((bin_ | src) & {os.path.realpath(p) for p in inner})
+        self.assertIn(os.path.realpath(self.app.files.get(mine["id"])["path"]), bin_)
+        self.assertFalse([p for p in bin_ if p.startswith(os.path.realpath(self.app.desk.root))])
+
+    @kit.need_pdf
+    def test_page_picture(self):
+        """답 속의 「2쪽」 을 누르면 그 쪽이 그림과 글로 열린다."""
+        f = self.app.files.add(kit.pdf(self.d("자료", "쪽.pdf"), ["첫 쪽이다.", "둘째 쪽이다."]))
+        r = self.call("GET", f"/api/see/page?file={f['id']}&n=2")
+        self.assertEqual((r["n"], r["total"], "둘째" in r["text"], self.raw("GET", r["pic"])[1][:4]), (2, 2, True, b"\x89PNG"))
+        self.assertEqual(self.call("GET", f"/api/see/page?file={f['id']}&n=99")["n"], 2)
+        self.call("GET", "/api/see/page?file=x&n=1", want=404)
+
     def test_look_route(self):
         p = self.d("자료", "글.txt")
         with open(p, "w", encoding="utf-8") as f:

@@ -5,15 +5,27 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import threading
+import time
 
 import flows
 import kids
 
-from . import families, front, guard, look_in, lora, plan, presets, results, run, shot, video, why
+from . import families, front, guard, look_in, lora, plan, png, presets, results, run, shot, video, why
 from .kit import Kit
 
 SHOT = {"framing": shot.FRAMING, "facing": shot.FACING, "angle": shot.ANGLE, "lens": shot.LENS, "light": shot.LIGHT}
+
+
+class _Quiet:
+    """견본을 찍을 때의 작업 상자: 화면의 작업 목록에는 보이지 않는다."""
+
+    def __init__(self, jobs):
+        self.kit, self.steps, self.results = jobs.kit, jobs.steps, jobs.results
+
+    def tell(self, j):
+        pass
 
 
 class Studio:
@@ -25,6 +37,9 @@ class Studio:
         self.side, self.chosen = "image", {}      # 화면이 보고 있는 쪽과 그쪽에서 고른 모델
         self.jobs = run.Jobs(kit, self.results)
         self.jobs.on_done = self._thumb
+        self.sample_stop = threading.Event()
+        if kit.cfg.get("start_engines", True) and (kit.cfg.get("studio") or {}).get("samples", True):
+            threading.Thread(target=self._samples, daemon=True, name="samples").start()
 
     # ---------------------------------------------------------------- 작은 장부
     def _path(self, n):
@@ -66,13 +81,75 @@ class Studio:
             t[j["preset"]] = x.get("poster") or x["url"]
             self._write("thumbs.json", t)
 
+    # ---------------------------------------------------------------- 프리셋 견본
+    def _samples(self, wait=90.0, gap=20.0):
+        """처음 켠 뒤 한가할 때, 견본이 없는 프리셋마다 한 장씩 스스로 찍어 카드의 얼굴로 쓴다. 결과물에는 담지 않는다."""
+        while not self.sample_stop.wait(wait):
+            i = self.sample_next() if self.idle() else ""
+            got = self.sample(i) if i else None
+            wait = gap if got else 600.0 if not i and self.idle() else 60.0
+
+    def idle(self) -> bool:
+        return not getattr(self.kit.app, "live", None) and not any(j["state"] in ("wait", "run") for j in list(self.jobs.jobs.values()))
+
+    def sample_next(self) -> str:
+        t, old = self._read("thumbs.json", {}), self._read("samples.json", {})
+        keys = {x["key"]: x for x in self.kit.shelf()}
+        for i, p in self.presets.first.items():
+            if (p.get("for") or "image") == "image" and not t.get(i) and not self.lacks(p, keys):
+                mark = ",".join(sorted(k for k, x in keys.items() if x["kind"] == "image"))
+                if old.get(i) != mark:      # 이 모델들로 안 됐던 것은 새 모델이 들어온 뒤에만 다시
+                    return i
+        return ""
+
+    def sample(self, i) -> bool:
+        """견본 한 장. 말씀이 오거나 만들 일이 생기면 바로 비켜 주고 다음에 다시 한다."""
+        p, stop, over = self.presets.first[i], threading.Event(), threading.Event()
+
+        def watch():
+            while not over.wait(0.5):
+                if self.sample_stop.is_set() or not self.idle():
+                    stop.set()
+        threading.Thread(target=watch, daemon=True).start()
+        try:
+            who = "" if p.get("kind") == "product" else "an adult Korean woman in her thirties, fully dressed"
+            S = self._plan({"preset": i, "quality": "fast", "prompt": who, "seed": 20 + sum(map(ord, i)), "count": 1, "shot": {"ratio": "4:5"}})
+            j = {"id": "s" + secrets.token_hex(5), "S": S, "kind": "image", "at": 0, "stage": "", "notes": [], "results": [], "fixes": [], "times": {}, "pair": "", "preview": "", "started": time.time()}
+            r = run.Run(_Quiet(self.jobs), j, stop)
+            if self.kit.wake(stop, lambda t: None):
+                return False
+            r.nodes = self.kit.engine.nodes(True)
+            raw = r.photo(0, keep=False)[0]
+            r.look(raw)
+            path = os.path.join(self.kit.data, "samples", i + "_" + secrets.token_hex(3) + ".png")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(png.clean(raw))
+            t = self._read("thumbs.json", {})
+            t.setdefault(i, self.kit.media(path))      # 그 사이 직접 찍으신 것이 있으면 그것이 먼저
+            self._write("thumbs.json", t)
+            self.kit.emit({"options": True, "presets": True})
+            return True
+        except why.Stop:
+            return False
+        except Exception as e:  # noqa — 견본은 없어도 되는 것이라 조용히 넘어간다
+            if not stop.is_set():
+                old = self._read("samples.json", {})
+                old[i] = ",".join(sorted(x["key"] for x in self.kit.shelf() if x["kind"] == "image"))
+                self._write("samples.json", old)
+            self.kit.log("studio_sample", id=i, err=type(e).__name__)
+            return False
+        finally:
+            over.set()
+            self.kit.engine.free()
+
     def preset_view(self, i, full=False, model=None) -> dict:
         p, t = self.presets.get(i), self._read("thumbs.json", {})
         ex = p.get("exact") or {}
         model = {x["key"]: x for x in self.kit.shelf()} if model is None else model
         vid, vs = p.get("for") == "video", self.presets.versions(i)
         still = self.presets.first.get(p.get("still") or "") or {}
-        out = {"id": i, "name": p["name"], "say": p.get("say") or "", "for": p.get("for") or "image", "builtin": p["builtin"], "thumb": ex.get("thumb") or t.get(i) or "", "family": (ex.get("model") or {}).get("family") or "", "quality": p.get("quality") or "standard", "shot": front.shot_out(p.get("shot")), "fix": {} if vid else front.fix_out(p), "seed": str(p.get("seed") if p.get("seed") is not None else ""),
+        out = {"id": i, "name": p["name"], "say": p.get("say") or "", "for": p.get("for") or "image", "builtin": p["builtin"], "thumb": ex.get("thumb") or t.get(i) or t.get(p.get("still") or "") or "", "family": (ex.get("model") or {}).get("family") or "", "quality": p.get("quality") or "standard", "shot": front.shot_out(p.get("shot")), "fix": {} if vid else front.fix_out(p), "seed": str(p.get("seed") if p.get("seed") is not None else ""),
                "loras": front.loras_out(p.get("loras"), model), "want_loras": [{"kind": k, "label": lora.KINDS[k], "strength": v} for k, v in p.get("lora_kinds") or []], "versions": vs[:0:-1], "version": p["version"], "needs": front.needs(self.lacks(p, model)), "stages": self.stage_view(p), **({"cuts": front.cuts_out(p, still), "motion": p.get("motion"), "camera": p.get("camera"), "join": p.get("join") or "last"} if vid else {})}
         if p.get("graph"):
             out["check"] = {k: p["graph"].get(k) for k in ("unknown", "risky", "looked")}
@@ -383,6 +460,7 @@ class Studio:
         return rows
 
     def close(self):
+        self.sample_stop.set()
         self.jobs.close()
 
 

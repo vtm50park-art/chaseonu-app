@@ -28,6 +28,7 @@ import conf
 from sites import Say
 
 SRC = os.path.join(conf.HOUSE, "chrome_ext")
+DEAD, SILENT = "화면 하나가 멈췄습니다", "크롬에서 답이 오지 않습니다"
 LOST = "전용 크롬과 이어져 있지 않습니다"
 MAX = 200_000_000
 
@@ -238,6 +239,7 @@ class Chrome:
         self.sock = k
         k.send({"t": "ok", "mac": mac(self.state["key"], f"app|{mn}|{n}"), "v": self.manifest["version"]})
         k.s.settimeout(70)      # 확장은 20초마다 신호를 보낸다
+        why = ""
         try:
             while True:
                 m = k.recv()
@@ -248,18 +250,25 @@ class Chrome:
                         w["ev"].set()
                 elif m.get("e"):
                     self._event(m, k)
+        except (OSError, Cut, ValueError) as e:
+            why = type(e).__name__
         finally:
-            with self.lock:
-                if self.sock is k:
-                    self.sock = None
-                    self.on.clear()
-                    ws, self.wait, self.tabs, self.kids = self.wait, {}, {}, {}
-                    for w in ws.values():
-                        w["ev"].set()
-            k.close()
-            self.log("chrome_off")
-            self._tell("off", 0, "", {})
-            self.changed()
+            self._drop(k, why)
+
+    def _drop(self, k, why):
+        """끊긴 줄 하나를 치운다. 읽는 쪽이 알아채든 보내다가 알아채든 한 번만."""
+        k.close()
+        with self.lock:
+            if self.sock is not k:
+                return
+            self.sock, self.opened = None, 0.0      # 크롬이 닫힌 것이면 바로 다시 켤 수 있게
+            self.on.clear()
+            ws, self.wait, self.tabs, self.kids, self.kin = self.wait, {}, {}, {}, {}
+        for w in ws.values():
+            w["ev"].set()
+        self.log("chrome_off", why=why)
+        self._tell("off", 0, "", {})
+        self.changed()
 
     def _event(self, m, k):
         e = m["e"]
@@ -291,9 +300,22 @@ class Chrome:
             elif method == "Target.detachedFromTarget":
                 self.kids.pop(p.get("sessionId"), None)
                 self.kin.pop(p.get("sessionId"), None)
+            elif method == "Inspector.targetCrashed" and not sid:      # 그 화면만 죽음. 기다리던 일은 영영 답이 없으므로 바로 놓는다
+                self.bury(tab)
             elif method == "Page.frameNavigated" and not sid and not (p.get("frame") or {}).get("parentId") and tab in self.tabs:
                 self.tabs[tab]["url"] = p["frame"].get("url")
             self._tell(method, tab, sid, p)
+
+    def bury(self, tab):
+        """답이 없는 탭 하나를 치운다. 기다리던 일은 DEAD 로 끝난다."""
+        with self.lock:
+            self.tabs.pop(tab, None)
+            ws = [w for w in self.wait.values() if w.get("tab") == tab]
+        self.log("chrome_tab_dead")
+        self.post("close", tab=tab)
+        for w in ws:
+            w["r"] = {"x": DEAD}
+            w["ev"].set()
 
     def _tell(self, *a):
         for f in list(self.ears):
@@ -305,28 +327,43 @@ class Chrome:
     def _add(self, v):
         if v["tab"] not in self.tabs:
             self.tabs[v["tab"]] = {x: v.get(x) for x in ("t", "o", "url", "title")}
-            for method, p in (("Page.enable", {}), ("Runtime.enable", {}), ("Network.enable", {"maxTotalBufferSize": 1, "maxResourceBufferSize": 1, "maxPostDataSize": 0}), ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}),
+            for method, p in (("Inspector.enable", {}), ("Page.enable", {}), ("Runtime.enable", {}), ("Network.enable", {"maxTotalBufferSize": 1, "maxResourceBufferSize": 1, "maxPostDataSize": 0}), ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}),
                               ("Emulation.setFocusEmulationEnabled", {"enabled": True}), ("Page.startScreencast", {"format": "jpeg", "quality": 1, "maxWidth": 16, "maxHeight": 16})):
                 # 뒤에 있는 탭도 그려지고 글이 들어가게(앞에 보고 계신 탭을 바꾸지 않는다)
                 self.post("cmd", tab=v["tab"], method=method, params=p)
 
     # ---------------------------------------------------------------- 보내기
     def post(self, m, **a):
+        """보내고 바로 돌아온다. 돌려준 것을 done() 에 주면 크롬이 그 일을 마칠 때까지 기다린다."""
+        w = {"ev": threading.Event(), "r": None, "tab": a.get("tab")}
         with self.lock:
             self.ids += 1
             i, k = self.ids, self.sock
-        if k:
-            k.send(dict(a, id=i, m=m))
+            if k:
+                self.wait[i] = w
+        if not k or not k.send(dict(a, id=i, m=m)):
+            self.wait.pop(i, None)
+            w["ev"].set()
+            if k:
+                self._drop(k, "send")
+        return w
 
     def ask(self, m, wait=60, **a) -> dict:
-        w = {"ev": threading.Event(), "r": None}
+        w = {"ev": threading.Event(), "r": None, "tab": a.get("tab")}
         with self.lock:
             self.ids += 1
             i, k = self.ids, self.sock
             self.wait[i] = w
         try:
-            if k is None or not k.send(dict(a, id=i, m=m)) or not w["ev"].wait(wait) or w["r"] is None:
-                raise Trouble(LOST if not self.on.is_set() else "크롬에서 답이 오지 않습니다")
+            if k is None:
+                raise Trouble(LOST)
+            if not k.send(dict(a, id=i, m=m)):
+                self._drop(k, "send")
+                raise Trouble(LOST)
+            if not w["ev"].wait(wait):
+                raise Trouble(SILENT)
+            if w["r"] is None:
+                raise Trouble(LOST)
             if "x" in w["r"]:
                 x = str(w["r"]["x"])
                 try:

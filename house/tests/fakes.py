@@ -92,6 +92,7 @@ class Ollama(Fake):
     def __init__(self):
         self.models, self.asked, self.blobs, self.trash, self.pull_plan = {"brain-a:latest": 1000, "brain-b:latest": 2000}, [], {}, [], None
         self.plan = lambda b: ["안녕하세요"]
+        self.eye, self.looked = {"people": 0, "youngest": None, "minor": "no", "skin": "none"}, 0      # 그림을 보여 주면 이렇게 본다(None 이면 엉뚱한 답)
         self.caps, self.at = ["completion", "tools", "thinking", "vision"], []
         super().__init__()
 
@@ -122,6 +123,9 @@ class Ollama(Fake):
             return w.out({})
         if p == "/api/pull":
             return self.stream(w, self.pull_plan(b) if self.pull_plan else [{"status": "success"}], lambda x: x)
+        if p == "/api/chat" and '"skin"' in b["messages"][0]["content"]:
+            self.looked += 1
+            return w.out({"message": {"role": "assistant", "content": json.dumps(self.eye) if self.eye else "글쎄요"}, "done": True})
         if p != "/api/chat" or not b.get("stream"):
             return w.out({"message": {"role": "assistant", "content": "네"}, "done": True})
         if (b.get("options") or {}).get("num_predict") == 1:

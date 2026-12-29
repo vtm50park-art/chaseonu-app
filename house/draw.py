@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import eyes
 import flows
 import kids
 from engine import ask
@@ -67,7 +68,8 @@ class Runner:
 
     def run(self, wf, stop, say=lambda t: None, limit=0.0) -> list:
         """돌려줌: 담은 파일 경로들. 안 되면 Halt."""
-        if kids.sexual_minor("\n".join(v for n in wf.values() if n["class_type"].startswith("CLIPTextEncode") for v in n["inputs"].values() if isinstance(v, str) and v != flows.ms.NEG)):
+        words = "\n".join(v for n in wf.values() if n["class_type"].startswith("CLIPTextEncode") for v in n["inputs"].values() if isinstance(v, str) and v != flows.ms.NEG)
+        if kids.sexual_minor(words):
             raise Halt("no", kids.SAY)
         try:
             o = ask(self.url + "/prompt", "POST", {"prompt": wf, "client_id": secrets.token_hex(16)}, 60)
@@ -101,6 +103,12 @@ class Runner:
                     out = [p for p in map(self._save, [x for x in files if x.get("type") != "temp"] or files) if p]
                     if not out:
                         raise Halt("etc", "돌기는 했는데 나온 파일이 없습니다. 작업 틀의 저장 단계를 보면 됩니다")
+                    no = next((x for x in (eyes.output(p, words) for p in out) if x), "")
+                    if no:
+                        for p in out:
+                            os.remove(p)
+                        eyes.wipe_named(self.cfg, files)
+                        raise Halt("no", no)
                     return out
             say(f"그리는 중 {int(time.time() - t0)}초")
             stop.wait(0.5)

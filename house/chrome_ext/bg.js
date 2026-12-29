@@ -24,12 +24,18 @@ const badge = (on) => { chrome.action.setBadgeText({ text: on ? "" : "!" }); chr
 function wake() {
   return ready || (ready = (async () => {
     const { mine: old } = await chrome.storage.session.get("mine");
-    for (const [tab, v] of mine.size ? [...mine] : old || []) try { await chrome.tabs.get(tab); await hold(tab, v.o); } catch (e) { mine.delete(tab); }
+    await resting;      // 앞서 떼던 손이 다 떨어진 뒤에 다시 잡는다(떼는 중에 잡으면 잡은 손까지 떨어진다)
+    for (const [tab, v] of mine.size ? [...mine] : old || [])
+      for (let i = 0; ; i++) {
+        try { await chrome.tabs.get(tab); } catch (e) { mine.delete(tab); break; }      // 정말 닫힌 탭만 뺀다
+        try { await hold(tab, v.o); break; } catch (e) { if (i > 5) { mine.delete(tab); break; } await new Promise((r) => setTimeout(r, 200)); }
+      }
     keep();
   })());
 }
 // 앱이 꺼졌을 때: 탭은 그대로 두고 손만 뗀다 — 세워 둔 요청이 풀려 화면이 멈추지 않는다
-function rest() { ready = null; for (const tab of mine.keys()) chrome.debugger.detach({ tabId: tab }).catch(() => {}); }
+let resting = Promise.resolve();
+function rest() { ready = null; resting = Promise.all([...mine.keys()].map((tab) => chrome.debugger.detach({ tabId: tab }).catch(() => {}))); }
 async function hold(tab, opener) {
   try { await chrome.debugger.attach({ tabId: tab }, "1.3"); } catch (e) { if (!/already attached/i.test(say(e))) throw e; }      // 다른 것이 잡고 있으면 바로 아래 줄에서 막힌다
   const { targetInfo } = await chrome.debugger.sendCommand({ tabId: tab }, "Target.getTargetInfo");
@@ -62,7 +68,12 @@ const DO = {
     loose.clear(); keep(); return {};
   },
   async fresh(m) { try { await chrome.debugger.detach({ tabId: m.tab }); } catch (e) { /* 이미 놓음 */ } await hold(m.tab, mine.get(m.tab).o); return {}; },
-  async close(m) { await chrome.tabs.remove(m.tab); return {}; },
+  // 하나뿐인 탭을 닫으면 크롬이 통째로 꺼진다: 빈 탭을 먼저 하나 열어 둔다
+  async close(m) {
+    const t = await chrome.tabs.get(m.tab);
+    if ((await chrome.tabs.query({ windowId: t.windowId })).length < 2) await chrome.tabs.create({ windowId: t.windowId, active: false });
+    await chrome.tabs.remove(m.tab); return {};
+  },
   async front(m) { const t = await chrome.tabs.update(m.tab, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); return {}; },
   async stopfile(m) { const w = wants.find((x) => x.guid === m.guid); if (w && w.id) await chrome.downloads.cancel(w.id); return {}; },
 };

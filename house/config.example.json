@@ -12,6 +12,8 @@
     "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_XL"
   ],
   "_brain_pair_note": "쉽게 오가는 두뇌 둘: 앞 = 통짜, 뒤 = 한 번에 일부만 켜져 훨씬 빠른 MoE. 둘 다 메모리에 올려 두면 바꿀 때 기다림이 없다.",
+  "eye_model": "qwen3-vl:8b",
+  "_eye_model_note": "사진 보는 모델. 받아져 있고 「보는 눈」 자리가 비어 있으면 집이 켜질 때 저절로 끼운다.",
   "num_ctx": 32768,
   "think": true,
   "keep_alive": -1,

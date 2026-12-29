@@ -34,7 +34,8 @@ powershell -ExecutionPolicy Bypass -File house\start.ps1
 | `look.py` `learn.py` `persona.md` | 꾸밈, 배운 것, 바탕 성격 글 |
 | `chrome.py` `chrome_hand.py` `chrome_page.js` `chrome_ext/` | 전용 크롬 잇기, 보고 누르는 손, 화면마다 올리는 눈, 크롬에 넣는 확장 |
 | `small.py` | 줄인 그림 |
-| `kids.py` `credit.py` | 아이 지키는 줄, 유료 크레딧 카드 |
+| `kids.py` `eyes.py` | 아이 지키는 줄: 글, 나온 그림과 참고 그림 |
+| `credit.py` | 유료 크레딧 카드 |
 | `store.py` `conf.py` | 저장, 설정 · 가리기 · 기록 |
 | `static/` | 화면 |
 
@@ -48,6 +49,6 @@ powershell -ExecutionPolicy Bypass -File house\start.ps1
 
 ## 시험
 ```
-python -m unittest discover house/tests
+python house/tests/run.py
 ```
 가짜 올라마 · 가짜 그림 엔진 · 가짜 사이트와 **진짜** `mcp/` 도구로 돈다. 인터넷 · 그래픽 카드는 쓰지 않는다.

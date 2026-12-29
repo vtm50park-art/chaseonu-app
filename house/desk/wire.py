@@ -26,7 +26,7 @@ def attach(app) -> dict:
              whisper=c.get("whisper") or "", whisper_model=c.get("whisper_model") or "", hear_model=c.get("hear_model") or "large-v3-turbo", ytdlp=c.get("ytdlp") or "",
              chrome=watch.chrome_way(app.browser.run) if hasattr(app, "browser") else None, chrome_exe=t.get("browser_executable") or "",
              skip=[t["browser_shots_dir"], os.path.join(data, "thumbs"), os.path.join(data, "small")], idle=float(c.get("idle_sec") or 20), wake=app.eng.start_ollama)
-    app.desk = d
+    app.desk, d.archive.inner = d, app.files.inner
     late = threading.Timer(1.0, d.start)      # 집이 다 켜진 뒤부터 뒷일을 한다
     late.daemon = True
     late.start()

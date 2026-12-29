@@ -34,7 +34,7 @@ class Results:
                 o["path"] = os.path.join(self.root, day, str(o.get("file")))
                 if o.get("id") and os.path.isfile(o["path"]):
                     out.append(o)
-        return sorted(out, key=lambda o: (o.get("created") or 0, o["id"]), reverse=True)
+        return sorted(out, key=lambda o: (o.get("at") or o.get("created") or 0, o["id"]), reverse=True)
 
     def days(self, kind="") -> list:
         """날짜와 그날의 수. kind 를 주면 그쪽(image · video)만."""
@@ -75,7 +75,7 @@ class Results:
             i = day.replace("-", "") + "-" + tail
             with open(os.path.join(d, stem + ext), "xb") as f:
                 f.write(raw)
-            o = dict(record, v=1, id=i, file=stem + ext, day=day, created=int(time.time()), mark=mark, bytes=len(raw))
+            o = dict(record, v=1, id=i, file=stem + ext, day=day, created=int(time.time()), at=round(time.time(), 3), mark=mark, bytes=len(raw))
             p = os.path.join(d, NOTE, stem + ".json")
             with open(p + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(o, f, ensure_ascii=False, indent=1)

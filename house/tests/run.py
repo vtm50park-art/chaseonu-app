@@ -38,7 +38,7 @@ def main():
     p.add_argument("-n", type=int, default=1)
     p.add_argument("-j", type=int, default=max(2, min(6, (os.cpu_count() or 4) // 2)))
     a = p.parse_args()
-    files = [f for f in sorted(glob.glob(os.path.join(HERE, "test_*.py")), key=os.path.getsize, reverse=True) if not a.words or any(w in os.path.basename(f) for w in a.words)]
+    files = [f for f in sorted(glob.glob(os.path.join(HERE, "test_*.py")), key=os.path.getsize, reverse=True) if "def test" in open(f, encoding="utf-8").read() and (not a.words or any(w in os.path.basename(f) for w in a.words))]
     t, heavy = time.time(), threading.Lock()
     with ThreadPoolExecutor(a.j) as pool:
         out = [x.result() for x in [pool.submit(one, f, k if a.n > 1 else 0, heavy) for k in range(1, a.n + 1) for f in files]]
