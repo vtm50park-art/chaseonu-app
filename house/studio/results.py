@@ -36,8 +36,10 @@ class Results:
                     out.append(o)
         return sorted(out, key=lambda o: (o.get("created") or 0, o["id"]), reverse=True)
 
-    def days(self) -> list:
-        return [{"day": d, "count": len([n for n in os.listdir(os.path.join(self.root, d, NOTE)) if n.endswith(".json")]) if os.path.isdir(os.path.join(self.root, d, NOTE)) else 0} for d in self._days()]
+    def days(self, kind="") -> list:
+        """날짜와 그날의 수. kind 를 주면 그쪽(image · video)만."""
+        rows = [{"day": d, "n": sum(1 for o in self._read(d) if not kind or o.get("kind") == kind)} for d in self._days()]
+        return [r for r in rows if r["n"]]
 
     def list(self, day="") -> list:
         ds = self._days()

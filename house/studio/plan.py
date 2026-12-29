@@ -215,7 +215,7 @@ def image(kit, presets, req, methods=None) -> dict:
     heard = shot.hear(said)
     q = level(req.get("quality") or heard.get("quality") or p.get("quality"))
     sh = shot.settle(p.get("shot"), req.get("shot"), heard)
-    x = pick_model(kit, req.get("model") or ((p.get("exact") or {}).get("model") or {}).get("key") if req.get("model") or _still_here(kit, p) else "", "image", p.get("kind") != "product")
+    x = pick_model(kit, req.get("model") or _still_here(kit, p), "image", p.get("kind") != "product")
     guard.model(x["name"], x["path"], x["trigger"])
     e = kit.entry(x)
     if not families.ready(e["family"]):
@@ -241,6 +241,8 @@ def image(kit, presets, req, methods=None) -> dict:
         notes.append("이 모델은 뺄 말을 쓰지 않습니다. 원하는 모습을 말로 적으면 됩니다")
     guard.texts(S["positive"])
     guard.texts(S["negative"])
+    if req.get("seed") in (None, "") and p.get("seed") is not None:
+        req = dict(req, seed=p["seed"])
     S["seed"] = int(req["seed"]) & (1 << 53) - 1 if str(req.get("seed") if req.get("seed") is not None else "").strip().lstrip("-").isdigit() and int(req["seed"]) >= 0 else secrets.randbelow(1 << 48)
     # 크기
     ratio = shot.ratio_of(sh["ratio"])
@@ -290,15 +292,15 @@ def image(kit, presets, req, methods=None) -> dict:
                 S[k] = {"denoise": v["denoise"], "pad": v["pad"], "most": int(v["most"]), "steps": max(4, round(S["steps"] * (0.8 if S["steps"] <= 10 else 0.6)))}
                 stages.append(k)
     u, scale = st.get("upscale") or {}, 0
-    if want and (want[0] * want[1] > w * h * 1.02):
-        S["upscale"] = {"width": want[0], "height": want[1], "mix": u.get("mix", .55)}
+    if want and want != (w, h):      # 적으신 크기 그대로. 조금 다르면 맞추기만, 크면 확대 모델로
+        S["upscale"] = {"width": want[0], "height": want[1], "mix": u.get("mix", .55) if want[0] * want[1] > w * h * 1.1 else 0}
     elif on(u, q) or num(req.get("upscale"), 0, 4, 0) > 1:
         scale = num(req.get("upscale"), 0, 4, 0) or u.get("scale", 2)
         k = min(scale, 6144 / max(w, h))
         S["upscale"] = {"width": round(w * k / 8) * 8, "height": round(h * k / 8) * 8, "mix": u.get("mix", .55)}
     if S.get("upscale"):
-        S["upscale"]["model"] = upscaler(kit)
-        if not S["upscale"]["model"]:
+        S["upscale"]["model"] = upscaler(kit) if S["upscale"]["mix"] else ""
+        if S["upscale"]["mix"] and not S["upscale"]["model"]:
             notes.append("확대 모델이 없어 부드럽게 늘리기만 합니다. 창고에서 확대 모델을 받으면 결이 살아납니다")
         stages.append("upscale")
         w, h = S["upscale"]["width"], S["upscale"]["height"]
@@ -311,9 +313,10 @@ def image(kit, presets, req, methods=None) -> dict:
     return S
 
 
-def _still_here(kit, p) -> bool:
-    k = ((p.get("exact") or {}).get("model") or {}).get("key")
-    return bool(k) and any(x["key"] == k for x in kit.shelf())
+def _still_here(kit, p) -> str:
+    """프리셋에 적어 둔 모델이 아직 있으면 그것."""
+    ks = {x["key"] for x in kit.shelf()}
+    return next((k for k in (p.get("model"), ((p.get("exact") or {}).get("model") or {}).get("key")) if k and k in ks), "")
 
 
 def presets_words(p) -> list:
@@ -457,7 +460,7 @@ def movie(kit, presets, req, methods=None) -> dict:
     far = [_tool(c) for c in req.get("cuts") or []]
     if far and all(far):
         return away(kit, p, req, q, said)
-    x = pick_model(kit, req.get("model"), "video")
+    x = pick_model(kit, req.get("model") or _still_here(kit, p), "video")
     guard.model(x["name"], x["path"], x["trigger"])
     e = kit.entry(x)
     way = video.which(e)[0]

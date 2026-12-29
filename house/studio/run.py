@@ -559,8 +559,7 @@ class Film:
 
     def go(self):
         r, S = self.r, self.S
-        S["image"] = S["image"] and {"path": S["image"]}
-        start = dict(S["image"]) if S["image"] else {}
+        start = {"path": S["image"]} if S["image"] else {}
         if S.get("still"):
             r.stage("still")
             start = self.still()
@@ -622,9 +621,7 @@ class Film:
                 if e.code in ("guard", "engine"):
                     raise
                 r.note(f"{plan.STAGE[k]} 단계를 건너뛰었습니다: {e.text}")
-        if clips:      # 바깥 컷이 섞였으면 크기와 빠르기를 우리 컷에 맞춘다
-            S["done_size"] = (w, h, fps)
-        else:
+        if not clips:      # 모두 바깥 컷이면 첫 컷의 크기로. 섞였으면 우리 컷에 맞춘다
             w, h = dims_of(far[0]["raw"]) or (w, h)
         rows = sorted([*clips, *far], key=lambda c: c["n"])
         raws = [c.get("raw") or self.eng.get(c["file"]) for c in rows]

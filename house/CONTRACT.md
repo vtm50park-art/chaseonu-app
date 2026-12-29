@@ -97,7 +97,7 @@ C = `{id, service, what, estimate, state:"wait"|"ok"|"no"}`
 - job.state: `wait` `run` `pause` `done` `fail` `cancel`. 맞는지 보기 · 자리에 놓기 · 그려 보기는 `run` 의 `note` 로 보인다.
 - `POST /api/shelf/{id}/use` 몸통: `{slot,strength,off,with,kind,family}`. `with` = LoRA 와 같이 바꿀 모델 번호, `kind`·`family` = 못 가린 모델의 종류를 주인이 고를 때. 답 `{ok,text,job}`: job 이 있으면 짝을 받거나 작은 그림을 그려 보는 중이고, 되기 전까지 앞 모델이 그대로 끼워져 있다.
 - shelf 의 LoRA: `fits`(true·false·null=모름) `fits_to` `swap:{id,name}` `find:{kind,q}`. 그림·영상 모델: `ask_kind` 이면 종류 고르는 칸을 보인다. 두뇌: `speed:{tps,chars,guess}`.
-- state.brain: `speed:{tps,first_ms,tokens,house_ms,model}`(마지막 답) · `speeds`(두뇌마다). `PUT /api/settings {flip:true}` = 두뇌 둘을 서로 바꾸기.
+- state.brain: `speed:{tps,first_ms,tokens,house_ms,model}`(마지막 답) · `speeds`(두뇌마다). `pair:[깊은 두뇌, 빠른 두뇌]` = 단추 하나로 오갈 둘(이름). 이 PC 에 하나만 있으면 하나만 담긴다. `PUT /api/settings {flip:true}` = 두뇌 둘을 서로 바꾸기.
 - 대화 흐름(SSE)에 `progress {id,name,summary}`(도구가 도는 동안) · `note {id,text}` · `title`. 전체 흐름에 `brain` `slots` `sets` `shelf` `learned` `hello`.
 - 흐름은 끊겼다 이어도 빠지지 않는다: Last-Event-ID 또는 `?after=`.
 
@@ -116,7 +116,7 @@ C = `{id, service, what, estimate, state:"wait"|"ok"|"no"}`
 - 이름에 지문이 든 정적 파일(`이름.3f9ac21b.avif` · `이름-3f9ac21b.webp`, 16진수 8자 이상)은 오래 저장된다. 글 파일은 gzip.
 
 ## 방 붙이기 (사진관 · 작업대 · 책상)
-`house/<studio|bench|desk>/wire.py` 에 `attach(app)` 하나. 돌려주는 것 `{routes, tools, close}` 는 모두 없어도 된다.
+`house/<폴더>/wire.py` 에 `attach(app)` 하나. 폴더 이름은 영어 소문자, 있으면 켤 때 저절로 붙는다. 돌려주는 것 `{routes, tools, close}` 는 모두 없어도 된다.
 - `routes = {"studio": fn}` : `/api/studio/...` 이 `fn(web, how, rest, query, body)` 로 온다(로그인과 X-House 는 이미 본 뒤). dict·list 를 돌려주면 JSON, `None` 이면 404, 스스로 보냈으면 `True`. 못 한 일은 `sites.Say("한 줄")`.
 - `tools(add, obj)` : `add(이름, 화면 이름, 설명, obj([꼭 있어야 하는 칸], 칸=꼴), fn(args, turn), group="studio")`. `fn` 은 글이나 `{ok,text,summary,media,files,see}`. `turn["tell"](글)` = 진행, `turn["stop"]` = 멈춤.
 - `close()` : 집을 끌 때.

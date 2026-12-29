@@ -16,6 +16,11 @@ _TEXT = re.compile(r"(?i)__import__|import\s+(?:os|sys|subprocess|socket|shutil|
 _FILE = re.compile(r"(?i)^(?:[a-z]:[\\/]|\\\\|/)|(?:^|[\\/])\.\.(?:[\\/]|$)")
 
 
+def _models(wf) -> list:
+    """작업 틀이 부르는 모델 파일 이름."""
+    return sorted({v.replace("\\", "/") for n in wf.values() for v in n["inputs"].values() if isinstance(v, str) and re.search(r"(?i)\.(safetensors|gguf|ckpt|pth?|sft|onnx)$", v)})
+
+
 def check(o, info) -> dict:
     """{wf, unknown:[없는 부품], risky:[{node,why}], models:[파일], ok, hash}. info = 엔진의 /object_info(꺼져 있으면 빈 것)."""
     wf, lost = flows.to_api(o, info)
@@ -40,7 +45,7 @@ def check(o, info) -> dict:
         if (x["node"], x["why"]) not in seen:
             seen.add((x["node"], x["why"]))
             out.append(x)
-    return {"wf": wf, "unknown": lost, "risky": out, "models": sorted(set(flows.models_in(wf))), "ok": not lost and not out, "looked": bool(info), "hash": mark(wf)}
+    return {"wf": wf, "unknown": lost, "risky": out, "models": _models(wf), "ok": not lost and not out, "looked": bool(info), "hash": mark(wf)}
 
 
 def mark(wf) -> str:

@@ -2,18 +2,16 @@
 """지키는 줄 — 집의 규칙(kids.py)을 사진관의 모든 길에 그대로 건다. 끄는 자리는 없다.
 
 보는 곳: 말씀 · 옮긴 글 · 뺄 말 · LoRA 이름과 켜는 말과 파일 속 표시 · 참고 그림 이름 · 프리셋 · 가져온 작업 틀 · 엔진에 넣기 직전의 그래프.
-옷감 이름 때문에 정상 광고가 걸리던 것만 뜻을 바로 읽는다: kid leather(염소 가죽) · baby alpaca(알파카 털) 같은 소재 이름.
+집의 규칙보다 느슨하게 읽는 예외는 두지 않는다.
 """
 from __future__ import annotations
 
 import os
-import re
 
 import conf
 import kids
 
 SAY = kids.SAY
-_CLOTH = re.compile(r"(?i)(?<![a-z])(?:kids?(?=[\s-]+(?:leather|suede|mohair|nappa)(?![a-z]))|bab(?:y|ies)(?=[\s-]+(?:alpaca|cashmere|merino|corduroy|rib(?:bed)?[\s-]knit|bangs)(?![a-z])))")
 
 
 class No(Exception):
@@ -24,7 +22,7 @@ class No(Exception):
 
 
 def bad(text) -> bool:
-    t = _CLOTH.sub("fine", str(text or ""))
+    t = str(text or "")
     return bool(kids.sexual_minor(t) or kids.model_text(t))
 
 
