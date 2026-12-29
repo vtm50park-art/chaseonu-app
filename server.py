@@ -463,6 +463,7 @@ def load_config(path: str | None) -> dict:
     if APP_DIR.as_posix().lower().startswith("c:/chaseonu/"):
         cfg = home_paths(cfg)
     first_profile = cfg["tools"]["browser_profile_dir"]
+    tools_user = {}
     p = path or os.environ.get("CHASEONU_CONFIG") or str(APP_DIR / "config.json")
     if os.path.exists(p):
         with open(p, "r", encoding="utf-8-sig") as f:       # 맨 앞 BOM 은 무시(윈도우 PowerShell 5.1 이 UTF8 로 다시 쓰면 붙는다)
@@ -504,7 +505,15 @@ def load_config(path: str | None) -> dict:
             cfg["tools"][k] = absdir(cfg["tools"][k])
     # 8판: 앱이 쓰는 ComfyUI 폴더를 모델이 있는 쪽 하나로(설정값·휴대판·C:/VTM/ComfyUI 중 모델 파일이 가장 많은 곳)
     try:
-        picked, _scores = engines_mod.find_comfy_dir(cfg["tools"]["comfy_dir"])
+        t = cfg["tools"]
+        install = t.get("comfy_install_root")
+        candidates = [os.path.join(install, "ComfyUI_windows_portable", "ComfyUI")] if install and os.path.isabs(install) else []
+        pinned = (tools_user.get("comfy_dir") and os.path.isfile(os.path.join(t["comfy_dir"], "main.py"))
+                  and engines_mod.portable_python(t["comfy_dir"]))
+        if pinned or t.get("comfy_start_command") or urllib.parse.urlsplit(t.get("comfy_url") or "").hostname not in ("localhost", "127.0.0.1", "::1"):
+            picked = t["comfy_dir"]
+        else:
+            picked, _scores = engines_mod.find_comfy_dir(t["comfy_dir"], candidates, prefer_runnable=True)
         cfg["_comfy_dir_configured"] = cfg["tools"]["comfy_dir"]
         cfg["tools"]["comfy_dir"] = absdir(picked) if picked else cfg["tools"]["comfy_dir"]
     except Exception:  # noqa
@@ -6429,8 +6438,9 @@ def make_handler(app: App, admin: bool = False):
             #  켜진 것이면 다시 켠다. 기다리는 동안 띠에 「그리는 중 ○초」
             app.drawing[cid] = (now(), n_img, 1)
             try:
-                app.engines.ensure_comfy(need_gguf=not busy_video, on_wait=lambda _s: stop.is_set())
-                res = app.hub.run(spec, dict({"prompt": prompt}, **extra_), stop)
+                res = app.engines.run_image(
+                    lambda: app.hub.run(spec, dict({"prompt": prompt}, **extra_), stop),
+                    stop, need_gguf=not busy_video)
             finally:
                 app.drawing.pop(cid, None)
             needs = (res.get("sc") or {}).get("needs_prep") or []

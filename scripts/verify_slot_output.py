@@ -1,4 +1,6 @@
-"""Local integration check. Does not read the app's config, history, or credentials.
+"""Local integration check. Read-only unless --start or --image is specified.
+Use --config PATH for app settings or --comfy-dir PATH [--port N].
+--start starts the trusted local engine once only if offline, leaving it available.
 python scripts/verify_slot_output.py --comfy-dir C:/path/to/ComfyUI
 Append --image checkpoints/name.safetensors [--video diffusion_models/name.safetensors]
 to render a new product image and optionally animate it. Only use trusted local models.
@@ -6,12 +8,16 @@ to render a new product image and optionally animate it. Only use trusted local 
 import argparse
 from pathlib import Path
 import shutil
+import urllib.parse
+import http.client
 import subprocess
 import sys
 import tempfile
 import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import engines
 import comfy_image as ci
 import comfy_video as cv
 import model_slot as ms
@@ -41,18 +47,48 @@ def verify(path, movie=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--comfy-dir", required=True, type=Path)
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--comfy-dir", type=Path)
+    src.add_argument("--config", type=Path)
+    p.add_argument("--port", type=int)
+    p.add_argument("--start", action="store_true")
     p.add_argument("--image")
     p.add_argument("--video")
     args = p.parse_args()
-    if not (args.comfy_dir / "models").is_dir():
-        p.error("ComfyUI의 models 상위 폴더를 지정하세요")
+    if args.config:
+        if not args.config.is_file() or args.port is not None:
+            p.error("설정 파일 경로를 확인하세요. --config는 앱의 포트를 사용합니다")
+        import server
+        cfg = server.load_config(str(args.config.resolve()))
+    else:
+        port = args.port if args.port is not None else 8188
+        if not 1 <= port <= 65535:
+            p.error("포트 번호가 잘못됐습니다")
+        cfg = dict(data_dir=str(Path.cwd()), tools=dict(comfy_dir=str(args.comfy_dir.resolve()),
+                   comfy_url=f"http://127.0.0.1:{port}"))
+    engine = engines.Engines(cfg)
+    u = urllib.parse.urlsplit(engine.comfy_url())
+    if u.scheme != "http" or u.hostname not in ("localhost", "127.0.0.1", "::1") or u.username or u.password or u.query or u.fragment:
+        p.error("이 검증은 로컬 HTTP ComfyUI 주소에서만 실행합니다")
+    root = cfg["tools"]["comfy_dir"]
+    if not (Path(root) / "models").is_dir():
+        p.error("ComfyUI의 models 상위 폴더를 확인하세요")
     if args.video and not args.image:
         p.error("영상 시험에는 첫 장을 만들 --image 옵션도 필요합니다")
-    api = ci.Comfy("http://127.0.0.1:8188", 15)
-    if api.req("GET", "/system_stats")[0] != 200:
-        raise ValueError("로컬 ComfyUI에 연결할 수 없습니다")
-    root = str(args.comfy_dir.resolve())
+    if args.image and not shutil.which("ffmpeg"):
+        p.error("검증용 ffmpeg를 찾지 못했습니다. 생성하지 않았습니다")
+    print("ComfyUI", root, "포트", u.port or 80, flush=True)
+    if args.start:
+        print("엔진 확인 중 · 꺼져 있으면 한 번만 시작합니다", flush=True)
+        result = engine.ensure_comfy(attempts=1)
+        if not result["ok"]:
+            raise ValueError(engine.failure_reason(result))
+    else:
+        status = engine.comfy_status()
+        if status != "ready":
+            raise ValueError("ComfyUI 응답 없음 · 실행하려면 --start 옵션을 추가하세요" if status == "offline" else status)
+    print("ComfyUI 상태 정상 · 출력 미확인", flush=True)
+    api = ci.Comfy(engine.comfy_url(), 15)
     shelf = ci.Shelf(api, root)
     selected = {}
     for kind, key in (("image", args.image), ("video", args.video)):
@@ -67,8 +103,6 @@ def main():
             selected[kind] = e
     if not args.image:
         return
-    if not shutil.which("ffmpeg"):
-        p.error("검증용 ffmpeg를 찾지 못했습니다. 생성하지 않았습니다")
     out = Path(tempfile.mkdtemp(prefix="slot-verify-", dir=".")).resolve()
     print("시험 결과 폴더", out.name)
     run = ci.make_handlers(api, "", str(out), "{{PROMPT}}", 900, comfy_dir=root)["comfy_image"]
@@ -93,5 +127,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ci.base.ToolError, ms.Need, OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (ci.base.ToolError, ms.Need, OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as exc:
         sys.exit("검증 중단 · " + str(exc))

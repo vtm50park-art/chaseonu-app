@@ -237,7 +237,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
             if alt:
                 lack[s_] = [m for m in lack[s_] if m["key"] not in alt["swap"]]
                 swaps[s_] = alt
-        if mine and q != "compare" and not vf.said_quality(text):      # 고르신 모델이 뽑는 쪽으로
+        if mine and q != "compare" and (args.get("_only") or not vf.said_quality(text)):      # 고르신 모델이 뽑는 쪽으로
             q = "best" if mine["set"] == "best" else "fast" if q == "fast" else "wan"
         if not q:                          # 말씀이 없으면 화질용 — 화질용 모델만 없고 차선책은 바로 되면 차선책(20단계)으로
             sec, _n = vf.pick_seconds(text, args.get("seconds"), "best")
@@ -253,6 +253,10 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
                 notes.append(note)
             if m != "best" and sec > vf.WAN_SEC:
                 if q != "compare":
+                    if mine and args.get("_only") and mine["set"] == "fast":
+                        reason = f"고르신 영상 모델은 {vf.WAN_SEC}초까지 지원합니다. 길이를 줄이거나 모델을 바꿔 주세요"
+                        return dict(jobs=[], missing=[], notes=[], need_image=False, finish=finish,
+                                    slot_no=slot_no(args, mine, reason))
                     m = "best"
                     notes.append(f"빠른 시험용 모델은 원래 {vf.WAN_SEC}초까지라 {vf.sec_text(sec)}초는 화질용으로 뽑습니다.")
             c = vf.MODES[m]

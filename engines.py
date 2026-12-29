@@ -28,6 +28,7 @@ import comfy_swap
 COMFY_CANDIDATES = ("C:/VTM/chaseonu/ComfyUI_windows_portable/ComfyUI", "C:/VTM/ComfyUI",
                     "C:/VTM/chaseonu/ComfyUI", "C:/ComfyUI_windows_portable/ComfyUI",
                     # 사용자 개인 PC(M5): 앱이 C:/chaseonu/app 에 있는 자리
+                    "C:/chaseonu/comfy/ComfyUI_windows_portable/ComfyUI",
                     "C:/chaseonu/ComfyUI_windows_portable/ComfyUI", "C:/chaseonu/ComfyUI",
                     "C:/chaseonu/app/ComfyUI_windows_portable/ComfyUI")
 MODEL_EXT = (".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".sft", ".bin", ".onnx")
@@ -46,7 +47,7 @@ def count_models(comfy_dir: str) -> int:
     return n
 
 
-def find_comfy_dir(configured: str = "", extra=()) -> tuple:
+def find_comfy_dir(configured: str = "", extra=(), *, prefer_runnable=False) -> tuple:
     """(고른 폴더, 후보별 모델 수 dict). 모델이 있는 쪽 하나. 다 0 이면 설정값 그대로."""
     seen, scores = [], {}
     for c in [configured, *extra, *COMFY_CANDIDATES]:
@@ -58,6 +59,10 @@ def find_comfy_dir(configured: str = "", extra=()) -> tuple:
         seen.append(k)
         if os.path.isdir(os.path.join(c, "models")) or os.path.isfile(os.path.join(c, "main.py")):
             scores[c] = count_models(c)
+    if prefer_runnable:
+        ready = [c for c in scores if os.path.isfile(os.path.join(c, "main.py")) and portable_python(c)]
+        if ready:
+            return max(ready, key=scores.get), scores
     best = max(scores.items(), key=lambda kv: kv[1], default=(configured, 0))
     if best[1] <= 0:
         # 모델은 아직 없어도, 설정한 폴더가 이 PC 에 아예 없고 깔린 엔진이 있으면 그 엔진
@@ -229,8 +234,33 @@ class Engines:
         return q.get("queue_running") == [] and q.get("queue_pending") == []
 
     def comfy_up(self) -> bool:
-        st, _b = _get(self.comfy_url() + "/system_stats", 3)
-        return st is not None
+        return self.comfy_status() == "ready"
+
+    def comfy_status(self):
+        """빈 포트와 다른 프로그램의 응답을 구분한다."""
+        st, raw = _get(self.comfy_url() + "/system_stats", 3)
+        if st is None:
+            return "offline"
+        if st == 200:
+            try:
+                obj = json.loads(raw)
+                if isinstance(obj, dict) and isinstance(obj.get("system"), dict) and isinstance(obj.get("devices"), list):
+                    return "ready"
+            except (TypeError, ValueError):
+                pass
+        return f"ComfyUI 상태 응답 오류 (HTTP {st}) · 주소와 포트를 확인하세요"
+
+    def run_image(self, submit, stop, need_gguf=False):
+        result = self.ensure_comfy(need_gguf=need_gguf, attempts=1, on_wait=lambda _: stop.is_set())
+        if result["ok"] and not stop.is_set():
+            return submit()
+        reason = "요청 중단" if stop.is_set() else self.failure_reason(result)
+        return dict(ok=False, images=[], sources=[], summary=reason, text=reason, err="engine", sc={})
+
+    @staticmethod
+    def failure_reason(result):
+        detail = (result.get("tried") or ["연결되지 않았습니다"])[-1]
+        return f"ComfyUI에 생성을 요청하지 않았습니다. {detail} · engine_comfy.out.log 확인"
 
     def comfy_has_node(self, node: str) -> bool:
         st, b = _get(self.comfy_url() + "/object_info/" + node, 10)
@@ -292,7 +322,8 @@ class Engines:
         """돌려줌 {ok, started, restarted, tried[...]}."""
         t = self.cfg.get("tools") or {}
         restarted = False
-        if self.comfy_up():
+        status = self.comfy_status()
+        if status == "ready":
             # 앱이 켠 8188 이 GGUF 노드 설치 전에 켜진 것 → 다시 켬(앱이 켜지 않은 것은 그대로 둠)
             if need_gguf and not self.busy() and self.started_by_app("comfy") and self.gguf_installed() and not self.comfy_has_node(GGUF_NODE):
                 with self.lock:
@@ -301,9 +332,14 @@ class Engines:
                 self.log("engine_restart", engine="comfy", why="gguf_after_start")
             else:
                 return {"ok": True, "started": False, "restarted": False, "tried": []}
+        if status not in ("offline", "ready") or self.outside():
+            why = status if status != "offline" else "외부 ComfyUI 주소가 응답하지 않습니다"
+            return dict(ok=False, started=False, restarted=False, tried=[why])
         w = self._wait_busy(on_wait)
         if w:
             return {"ok": w == "up", "started": False, "restarted": restarted, "tried": []}
+        if not t.get("comfy_start_command") and not os.path.isfile(os.path.join(t.get("comfy_dir") or "", "main.py")):
+            return dict(ok=False, started=False, restarted=restarted, tried=["ComfyUI 폴더에 main.py가 없습니다"])
         cmd = self.comfy_cmd()
         if not cmd:
             return {"ok": False, "started": False, "restarted": restarted,
@@ -312,12 +348,15 @@ class Engines:
         tried = []
         with self.lock:
             for k in range(attempts):
-                if self.comfy_up():
-                    return {"ok": True, "started": True, "restarted": restarted, "tried": tried}
+                status = self.comfy_status()
+                if status == "ready":
+                    return dict(ok=True, started=False, restarted=restarted, tried=tried)
+                if status != "offline" or (on_wait and on_wait(0)):
+                    return dict(ok=False, started=False, restarted=restarted, tried=[status if status != "offline" else "요청 중단"])
                 t0 = time.time()
                 try:
-                    self._kill("comfy")
-                    self._spawn("comfy", cmd)
+                    if not self.started_by_app("comfy"):
+                        self._spawn("comfy", cmd)
                 except OSError as e:
                     tried.append(f"그림 엔진 켜기 {k + 1}번째 — 켜는 명령을 띄우지 못함")
                     continue
@@ -333,6 +372,8 @@ class Engines:
                 tried.append(f"그림 엔진 켜기 {k + 1}번째 — " + ("켜지자마자 꺼짐" if self.procs.get("comfy") and
                                                          self.procs["comfy"][0].poll() is not None else f"{int(wait)}초 기다려도 응답 없음"))
                 self.log("engine_start", engine="comfy", ok=0, sec=round(time.time() - t0, 1))
+                if self.started_by_app("comfy"):
+                    break  # 느리게 시작하는 엔진을 강제로 끄지 않는다
         return {"ok": False, "started": False, "restarted": restarted, "tried": tried}
 
     def stop_all(self):

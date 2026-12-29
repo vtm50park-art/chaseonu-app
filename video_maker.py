@@ -398,7 +398,7 @@ class VideoMaker:
         notes += p.get("notes") or []
         if p.get("slot_was"):
             app.slots.fell("video", p)      # 칸 옆에 까닭을 남기고, 다른 모델로 이어서 뽑는다
-        if p.get("slot_no"):      # 「다른 모델로 뽑지 마」 라고 하셨을 때만 멈추고 까닭을 말한다
+        if p.get("slot_no"):      # 선택한 모델의 문제를 표시한다
             out["slot_no"], out["why"] = p["slot_no"], f"고르신 모델로 뽑을 수 없습니다. {p['slot_no'].get('why')}"
             out["msg"] = f"고르신 영상 모델로는 지금 뽑을 수 없어 시작하지 않았습니다. 까닭: {p['slot_no'].get('why')}. 다른 모델로 바꾸지도 않았습니다. 까닭과 단추는 앱이 화면에 이미 적는다. 같은 이야기를 또 하지 말고, 다른 부탁이 있었으면 그것만 답하고 끝낸다."
             app.slots.fell("video", p)
@@ -421,7 +421,7 @@ class VideoMaker:
                 sec = f"{round(float(j['seconds']), 1):g}초"
                 run = {"mode": j["mode"], "ratio": j["ratio"], "seconds": j["seconds"], "prompt": (prompt or text[:1000]) if real else shot.for_video(prompt or text[:1000], ask["_text"], shot.people_in(ci.is_person, prompt, ask["_text"]), "" if job else app.whole.kept(cid)[0]), "image": img, "seed": secrets.randbelow(2 ** 31), "finish": bool(p.get("finish")),
                        "loras": a.get("loras") if isinstance(a.get("loras"), list) else [], "lora_force": bool(a.get("lora_force"))}
-                run.update({k[1:]: v for k, v in app.slots.args("video", text).items() if v})      # 결정 46: 고르신 영상 모델(pick · prev · drop)
+                run.update({k[1:]: ask[k] for k in ("_pick", "_only", "_prev", "_drop") if ask.get(k)})      # 결정 46: 고르신 영상 모델(pick · prev · drop)
                 if img in self.scenes:
                     run["scene_of"] = self.scenes[img]
                 if pair:
@@ -634,9 +634,9 @@ class VideoMaker:
             def waiting(sec):
                 progress({"progress": 0, "total": None, "message": app.engines.wait_text(sec)})
                 return stop.is_set()
-            eng = app.engines.ensure_comfy(need_gguf=False, on_wait=waiting)
+            eng = app.engines.ensure_comfy(need_gguf=False, attempts=1, on_wait=waiting)
             if not eng["ok"] and not stop.is_set():
-                return dict(res, text="그림 엔진을 켜지 못해 영상을 만들지 않았습니다. 잠시 뒤 다시 말씀해 주세요.", summary="그림 엔진이 켜지지 않음", err="engine", sc={"raw": "\n".join(eng["tried"][-2:])})
+                return dict(res, text=app.engines.failure_reason(eng), summary=app.engines.failure_reason(eng), err="engine", sc={"raw": "\n".join(eng["tried"][-2:])})
         key = f"builtin:{FN}:{row['id']}"
         try:
             if stop.is_set() and not job:

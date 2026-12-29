@@ -2,7 +2,7 @@
 """결정 46 「그림 모델 · 영상 모델」 칸의 앱 쪽 — 고르신 것을 기억하고(다음에 여셔도), 말로 고르신 것을 알아듣고, 그림·영상 도구에 넘긴다.
 
 - 고르기는 카드도 되물음도 없다. 누르시거나 말씀하시면 그다음 그림(영상)부터 바로 그 모델이다.
-- 결정 56: 고르신 순간 그릴 수 있는지 본다(check — 파일 머리 · 함께 쓰는 파일 · 엔진에 그 부품이 있나). 못 그리면 칸 옆에 까닭과 받는 단추를 보이고, 그림은 앞에 쓰던 모델 · 「알아서」 로 그려 드리며 무엇으로 왜 그렸는지 적는다(「다른 모델로 그리지 마」 라고 하셨을 때만 멈춘다).
+- 결정 56: 고르신 순간 그릴 수 있는지 본다(check — 파일 머리 · 함께 쓰는 파일 · 엔진에 그 부품이 있나). 못 그리면 칸 옆에 까닭과 받는 단추를 보인다. 직접 고른 모델을 자동 교체하지 않는다.
   받기는 기존 「모델 받기」 길(model_pick._pick → ✅ 카드 → model_run) 그대로다. 「다른 모델로 그리기」 는 사용자이 고르셨을 때 그 그림 한 번만이고 칸은 그대로 둔다.
 - 비워 두시면 「알아서」: 도구(mcp/model_slot.choose)가 폴더에 있는 것 가운데 그 부탁에 맞는 것을 고른다.
 - 「기본으로 삼기」: 「기본 모델로」 라고 하시면 돌아갈 자리.
@@ -189,7 +189,7 @@ class Quick(ci.Comfy):
             raise
 
 
-OFF_SAY = "그림 엔진이 대답하지 않아 아직 확인 못 했습니다. 파일은 다 있습니다"
+OFF_SAY = "워크플로를 구성했지만 ComfyUI 부품은 확인하지 못했습니다. 생성할 때 다시 확인합니다"
 
 
 def size_ko(n) -> str:
@@ -199,7 +199,6 @@ def size_ko(n) -> str:
 _SORT = tuple((K(x), x) for x in ("turbo", "schnell", "dev"))
 
 
-_STAY = re.compile(r"(?:다른|딴)\s*(?:그림\s*|영상\s*)?모델\s*(?:으로|로)?\s*는?\s*(?:바꿔\s*)?(?:(?:그리|뽑|만들|바꾸|하|쓰)지\s*(?:는\s*)?(?:마|말)|(?:그리|뽑으|만들|바꾸|하|쓰)면\s*안|(?:그리|뽑|만드|바꾸|하|쓰)는\s*(?:건|거|것은)\s*(?:싫|안))")
 
 
 class SlotPick:
@@ -234,8 +233,8 @@ class SlotPick:
         if s["pick"] and self.other(text, kind):      # 「다른 모델로 그려 줘」 — 이번 한 번만 알아서, 고르신 것은 빼고
             return dict(out, _drop=[self.label(kind)])
         if s["pick"]:
-            if _STAY.search(str(text or "")):      # 「다른 모델로 그리지 마」 라고 하셨을 때만 멈춘다. 그 밖에는 안 되면 다른 모델로라도 만들어 드린다
-                out["_only"] = True
+            # 명시한 슬롯의 그래프만 사용한다. 다른 모델은 사용자가 따로 요청할 때만.
+            out["_only"] = True
             out.update(_pick=s["pick"], _prev=s["prev"] if s["prev"] != s["pick"] else "")
             if not out["_prev"] and s["base"] != s["pick"]:
                 out["_prev"] = s["base"]
@@ -571,7 +570,9 @@ class SlotPick:
                             if ms.FILE_RX.search(f) and n.lower() not in been and not ci.child_mark.marked(n, os.path.join(root, f)):
                                 got[d] = got[d] + [n]
             return got[d]
-        items = ms.rows(names, shelf.model_file, kind)
+        # 실행과 같은 그래프 조립기를 사용한다. 목록 조회 중에는 파일을 연결하지 않는다.
+        items = ms.rows(names, shelf.model_file, kind,
+                        lambda entry: sw.image(entry, names, "{{PROMPT}}", [], shelf.model_file))
         return items, "" if items or folder and os.path.isdir(os.path.join(folder, "models")) else "그림 엔진 폴더를 찾지 못했습니다"
 
     def public(self, kind) -> dict:
