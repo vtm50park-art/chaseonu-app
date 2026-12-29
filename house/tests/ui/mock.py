@@ -4,10 +4,10 @@
   python3 mock.py 8199 --met  첫 만남을 마친 집
   python3 mock.py 8199 --long 긴 대화(글 500개) 하나를 넣어 둔다
 말씀에 「크레딧」이 있으면 승인 카드, 「길게」가 있으면 오래 말하기, 「꾸며」가 있으면 꾸밈을 스스로 바꾼다."""
-import colorsys, hashlib, http.server, json, os, queue, random, re, struct, sys, threading, time, urllib.parse, zlib
+import hashlib, http.server, json, os, queue, random, re, signal, struct, sys, threading, time, urllib.parse, zlib
 
 sys.dont_write_bytecode = True
-import mock_bench, mock_studio  # noqa: E402
+import mock_bench, mock_desk, mock_studio  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "..", "..", "static")
@@ -34,14 +34,12 @@ def nid():
         return G["n"]
 
 
+PHOTOS = sorted(n for n in os.listdir(os.path.join(STATIC, "photos")) if "_640." in n and n.endswith(".webp") and not n.startswith("face"))
+
+
 def art(seed, w=600, h=800):
-    r = random.Random(seed)
-    a = r.random()
-    c = lambda d, l, s=.5: "#%02x%02x%02x" % tuple(int(255 * v) for v in colorsys.hls_to_rgb((a + d) % 1, l, s))
-    hy, x, y, q = r.uniform(.45, .7) * h, r.uniform(.25, .75) * w, r.uniform(.2, .45) * h, r.uniform(60, 130)
-    hills = "".join(f'<path d="M0 {hy + i * 60:.0f}Q{r.uniform(.1, .5) * w:.0f} {hy + i * 60 - r.uniform(40, 200):.0f} {r.uniform(.5, .8) * w:.0f} {hy + i * 50:.0f}T{w} {hy + i * 60 - 30:.0f}V{h}H0Z" fill="{c(.04 * i, .34 - .07 * i)}"/>' for i in range(4))
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="{c(0, .22)}"/><stop offset="1" stop-color="{c(.08, .74, .7)}"/></linearGradient></defs>'
-            f'<rect width="{w}" height="{h}" fill="url(#a)"/><circle cx="{x:.0f}" cy="{y:.0f}" r="{q:.0f}" fill="{c(.1, .86, .8)}"/>{hills}</svg>').encode()
+    """견본 사진 자리: 이 집의 방 사진을 돌려 쓴다."""
+    return open(os.path.join(STATIC, "photos", PHOTOS[zlib.crc32(str(seed).encode()) % len(PHOTOS)]), "rb").read()
 
 
 def png(seed, w=480, h=640):
@@ -191,6 +189,26 @@ def answer(cid, text):
         G["look"] = dict(G["look"], theme="drive", layout="side", font="pretendard", bg={"kind": "scene", "url": "", "dim": 0, "blur": 0})
         emit("all", "look", {"look": G["look"]})
         put("text", "바꾸었습니다.")
+    elif "봐 줘" in text or "읽어" in text:
+        doc = "읽어" in text
+        t = {"name": "read_doc" if doc else "watch", "label": "문서 읽기" if doc else "보고 듣기", "state": "start", "summary": "", "media": []}
+        m["tools"].append(t)
+        emit(cid, "tool", {"id": m["id"], **t})
+        t.update(look=DESK.watch("계약서.pdf" if doc else "로비를 걷는 영상", "doc" if doc else "video", 48 if doc else 3, "쪽" if doc else "초", st), state="done", summary="다 봄")
+        emit(cid, "tool", {"id": m["id"], **t})
+        put("text", "기간은 열두 달이고, 끝나기 한 달 전에 말이 없으면 이어집니다 (12쪽). 물어 줄 돈은 31쪽에 있습니다." if doc else "0:00 넓은 로비에서 시작합니다. 0:01 에 천천히 다가가고, 0:02 에 불빛이 바닥에 길게 비칩니다.")
+    elif "크롬" in text:
+        t = {"name": "browser_open", "label": "크롬에서 하기", "state": "start", "summary": "", "media": []}
+        m["tools"].append(t)
+        emit(cid, "tool", {"id": m["id"], **t})
+        emit(cid, "page", {"title": "바닷가 숙소 예약", "url": "https://example.com/stay", "shot": "/api/chrome/shot"})
+        st.wait(1.5)
+        DESK.ask_human(cid, st)
+        st.wait(.8)
+        t.update(state="done", summary="예약 화면까지 열었습니다")
+        emit(cid, "page", {"done": True})
+        emit(cid, "tool", {"id": m["id"], **t})
+        put("text", "예약 화면까지 열어 두었습니다.")
     elif "길게" in text:
         for n in range(1, 400):
             if not put("text", f"{n}번째 줄입니다. 멈추라 하실 때까지 이어서 말합니다.\n\n"):
@@ -214,6 +232,8 @@ pub = lambda c: {k: c[k] for k in ("id", "service", "what", "estimate", "state")
 
 STUDIO = mock_studio.Studio(emit, FILES, art)
 BENCH = mock_bench.Bench(emit, FILES, png)
+DESK = mock_desk.Room(emit, FILES, STATIC)
+DESKS = ("/api/archive", "/api/shelves", "/api/books", "/api/see", "/api/human")
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -296,9 +316,14 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(open(f, "rb").read(), 200, t, csp)
         if p == "/api/state":
             on = self.me()
-            return self.out({"setup": G["pw"] is not None, "login": on, **({"brain": {"name": SETTINGS["brain"], "ok": True}, "tools": SETTINGS["tools"], "title": G["look"]["name"]} if on else {})})
+            return self.out({"setup": G["pw"] is not None, "login": on, **({"brain": {"name": SETTINGS["brain"], "ok": True, "pair": ["큰두뇌 27B", "날쌘두뇌 8B"], "speeds": {"큰두뇌 27B": {"tps": 14, "chars": 22}, "날쌘두뇌 8B": {"tps": 71, "chars": 94}}}, "tools": SETTINGS["tools"], "title": G["look"]["name"]} if on else {})})
         if not self.me():
             return self.out({"ok": False, "error": "로그인해 주세요"}, 401)
+        if re.match(r"/api/(human/\d+|chrome)/shot$", p):
+            return self.out(open(os.path.join(HERE, "captcha.webp" if "human" in p else "page.webp"), "rb").read(), 200, "image/webp")
+        if p.startswith(DESKS):
+            r = DESK.handle("GET", p, q, {})
+            return self.out(r if r is not None else {"error": "없습니다"}, 200 if r is not None else 404)
         if p.startswith(("/api/studio/", "/api/bench")):
             r = (STUDIO if "studio" in p else BENCH).handle("GET", p, q, {})
             return self.out(r if r is not None else {"error": "없습니다"}, 200 if r is not None else 404)
@@ -336,7 +361,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(dict(o, ref=ref + "@1", files=f, images=im, trigger="harbor light, blue hour", settings={"steps": 28, "cfgScale": 4.5, "sampler": "DPM++ 2M", "Size": "832x1216"}, desc="**새벽빛**에 맞춘 모델입니다. 물과 돌의 질감이 또렷하고 어두운 곳이 뭉개지지 않습니다.",
                                  versions=[{"id": str(k), "name": f"v{k}", "base": o["base"], "trigger": "harbor light, blue hour", "files": f, "images": im} for k in (3, 2, 1)] if o["site"] == "civitai" else []))
         if p == "/api/store/thumb":
-            return self.out(art(q.get("url", "")), 200, "image/svg+xml", [("Cache-Control", "max-age=600")])
+            return self.out(art(q.get("url", "")), 200, "image/webp", [("Cache-Control", "max-age=600")])
         if p == "/api/store/jobs":
             return self.out(list(JOBS.values()))
         if p == "/api/shelf":
@@ -382,6 +407,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.enter() if d.get("password") == G["pw"] else self.out({"ok": False, "error": "비밀번호가 맞지 않습니다"}, 401)
         if not self.me():
             return self.out({"ok": False, "error": "로그인해 주세요"}, 401)
+        if p.startswith(DESKS):
+            r = DESK.handle(M, p, {}, d)
+            return self.out(r if r is not None else {"error": "없습니다"}, 200 if r is not None and r.get("ok", True) is not False else 400)
         if p.startswith(("/api/studio/", "/api/bench")):
             r = (STUDIO if "studio" in p else BENCH).handle(M, p, {}, d)
             return self.out(r if r is not None else {"error": "없습니다"}, 200 if r is not None else 404)
@@ -427,6 +455,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/api/settings":
             for t in d.get("tools", []):
                 next(x for x in SETTINGS["tools"] if x["id"] == t["id"])["on"] = t["on"]
+            if d.get("flip"):
+                d["brain"] = "날쌘두뇌 8B" if SETTINGS["brain"] == "큰두뇌 27B" else "큰두뇌 27B"
             SETTINGS.update({k: d[k] for k in ("brain", "persona") if k in d})
             return self.out(SETTINGS)
         if p == "/api/keys":
@@ -521,6 +551,7 @@ class S(http.server.ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))      # 꺼질 때 시험 자료를 치운다
     if "--long" in sys.argv:
         seed_long()
     port = int(next((a for a in sys.argv[1:] if a.isdigit()), 8199))

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 
@@ -109,6 +110,8 @@ class Motion:
         css = film.fonts_css(live) + f"""html,body{{margin:0;padding:0;overflow:hidden;background:transparent;width:100%;height:100%}}
 #stage{{position:absolute;inset:0;overflow:hidden;font-family:{fam + "," if fam else ""}'Pretendard Variable','Malgun Gothic',sans-serif;font-weight:700}}
 #root{{position:absolute;inset:0;display:grid;place-items:center}}"""
+        if live:      # 화면 안에서 틀 때는 흰 글자도 보이게 어두운 바탕
+            css += "html{background:#15171C}"
         if re.match(r"\s*<", code):
             body = re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(str(p.get(m.group(1), ""))), code)
             return f"<!doctype html><meta charset=utf-8><style>{css}#stage{{color:{p['ink']};background:{p.get('bg') or 'transparent'}}}</style><script>{kit}\nconst P=K.fix({js(p)}), SEC={sec}; window.__go = () => __to(0);</script><div id=stage>{body}</div>"
@@ -158,7 +161,7 @@ const __first = {js(p)};
         return out
 
     # ---------------------------------------------------------------- 찍기
-    def make(self, who, p=None, sec=None, size=(1440, 2560), fps=30, words=None, beats=None, small=False, out="", tell=None, stop=None) -> dict:
+    def make(self, who, p=None, sec=None, size=(1440, 2560), fps=30, words=None, beats=None, small=False, out="", tell=None, stop=None, poster="") -> dict:
         s = self.scene(who)
         sec = round(max(1, round(D.num(sec or s.get("sec"), 0.2, 120, 3) * fps)) / fps, 6)
         p, files = self.values(s, p), {}
@@ -171,12 +174,17 @@ const __first = {js(p)};
         page = self.page(s, p, sec, words, beats, files)
         out = out or os.path.join(self.dir, f"m_{time.strftime('%Y%m%d_%H%M%S')}_{os.urandom(3).hex()}.mov")
         tmp = out[:-4] + ".part.mov"
-        cmd = [self.ff.bin(), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "png", "-framerate", str(fps), "-i", "pipe:0", "-vf", f"scale={W}:{H}:out_color_matrix=bt709:out_range=tv,format=yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-alpha_bits", "8", "-qscale:v", "9",
-               "-vendor", "apl0", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", tmp]
+
+        def put(i, b):
+            q.stdin.write(b)
+            if poster and i == round(n * 0.6):
+                with open(poster, "wb") as h_:
+                    h_.write(b)
+        cmd = [self.ff.bin(), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "png", "-framerate", str(fps), "-i", "pipe:0", "-vf", f"scale={W}:{H}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva444p10le", *PRORES[2:], tmp]
         with self.lock, film.Studio(self.cfg) as st:
             q = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **WIN)
             try:
-                notes = st.shoot(page, w, h, ratio, [i / fps for i in range(n)], files, lambda i, b: q.stdin.write(b), steady=not s.get("code") or bool(s.get("steady")), tell=tell, stop=stop)
+                notes = st.shoot(page, w, h, ratio, [i / fps for i in range(n)], files, put, steady=not s.get("code") or bool(s.get("steady")), tell=tell, stop=stop)
                 q.stdin.close()
                 if q.wait():
                     raise Say("찍은 장면을 영상으로 묶다가 멈췄습니다. 다시 누르면 됩니다")
@@ -189,5 +197,45 @@ const __first = {js(p)};
         say = {"cut": "화면 밖으로 나간 글", "lone": "한두 글자만 떨어진 줄", "code": "장면 코드"}
         return {"path": out, "sec": sec, "frames": n, "size": [W, H], "scene": s["id"], "name": s["name"], "p": p, "notes": [f"{say[a]}: {b}" for a, b in notes]}
 
+    # ---------------------------------------------------------------- 사람만 오려 내기
+    def cutter(self) -> tuple:
+        """(파이썬, 모델). 둘 다 있을 때만 글자를 사람 뒤로 넣을 수 있다."""
+        folder = os.path.join(self.dir, "models")
+        m = next((os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.lower().endswith(".onnx")), "") if os.path.isdir(folder) else ""
+        if not m:
+            return "", ""
+        comfy = os.path.dirname(str((self.cfg.get("tools") or {}).get("comfy_dir") or ""))
+        for py in ((self.cfg.get("bench") or {}).get("matte_python"), os.path.join(comfy, "python_embeded", "python.exe"), sys.executable):
+            if py and os.path.isfile(py) and subprocess.run([py, "-c", "import numpy, onnxruntime"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, **WIN).returncode == 0:
+                return py, m
+        return "", m
 
+    def person(self, video, at, sec, size, fps, out, stop=None) -> str:
+        """video 의 at 초부터 sec 초 동안 사람만 남긴 투명 영상."""
+        py, model = self.cutter()
+        if not py:
+            raise Say("사람 오려 내는 모델을 놓으면 글자가 사람 뒤로 들어갑니다. 놓는 자리: " + os.path.join(self.dir, "models"))
+        (W, H), tmp = size, out[:-4] + ".part.mov"
+        a = subprocess.Popen([self.ff.bin(), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.6f}", "-i", video, "-frames:v", str(round(sec * fps)), "-vf", f"scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **WIN)
+        b = subprocess.Popen([py, os.path.join(HERE, "matte.py"), model, str(W), str(H)], stdin=a.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **WIN)
+        c = subprocess.Popen([self.ff.bin(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", *PRORES, tmp], stdin=b.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **WIN)
+        a.stdout.close(), b.stdout.close()
+        try:
+            while c.poll() is None:
+                if stop is not None and stop.is_set():
+                    raise Halt()
+                time.sleep(0.1)
+            if c.returncode or b.wait() or a.wait():
+                raise Say("사람을 오려 내다가 멈췄습니다. 글자를 앞에 두면 바로 됩니다")
+            os.replace(tmp, out)
+        finally:
+            for q in (a, b, c):
+                if q.poll() is None:
+                    q.kill()
+                q.wait()
+            _drop(tmp)
+        return out
+
+
+PRORES = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", "-alpha_bits", "8", "-qscale:v", "9", "-vendor", "apl0", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 __all__ = ["Motion", "Halt"]

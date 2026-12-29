@@ -19,7 +19,7 @@ from . import desk as D
 from . import text as T
 from .ff import FF
 
-V = "1"      # 만드는 법이 바뀌면 올린다(옛 조각을 쓰지 않게)
+V = "2"      # 만드는 법이 바뀌면 올린다(옛 조각을 쓰지 않게)
 PRESETS = {"세로 2K": (1440, 2560), "가로 2K": (2560, 1440), "정사각 2K": (1440, 1440), "4:5 2K": (1440, 1800), "그대로": None}
 PUT = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 TAG = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
@@ -32,6 +32,7 @@ def f(x) -> str:
 class Render:
     def __init__(self, cfg, folder, ff: FF):
         self.dir, self.ff, self.keep_gb, self.memo, self.made = folder, ff, float((cfg.get("bench") or {}).get("cache_gb") or 20), {}, 0
+        self.fine = lambda c, W, H, fps, stop: c["path"]      # 모션은 내보낼 크기로 또렷하게 다시 찍은 파일을 준다(bench 가 채운다)
         os.makedirs(folder, exist_ok=True)
 
     # ---------------------------------------------------------------- 조각 간직
@@ -51,7 +52,7 @@ class Render:
 
     def sweep(self):
         """오래 안 쓴 조각부터 덜어 낸다."""
-        fs = [(e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(self.dir) if e.is_file() and re.match(r"(seg|body|pic|mix|bus|low)_", e.name)]
+        fs = [(e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(self.dir) if e.is_file() and re.match(r"(seg|body|pic|mix|bus|low|mo)_", e.name)]
         over = sum(x[1] for x in fs) - self.keep_gb * 1024 ** 3
         for _t, n, p in sorted(fs):
             if over <= 0:
@@ -103,7 +104,7 @@ class Render:
         p, have = self._file("seg", ".mp4", self.mark(c["path"]), [c.get(k) for k in ("in", "out", "speed", "fit", "cx", "cy", "pad", "fade_in", "fade_out")], look, W, H, fps, n)
         if have:
             return p
-        if c.get("fit") == "whole":
+        if c.get("fit") != "fill":
             size = f"scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x{c.get('pad') or '000000'}"
         else:
             size = f"scale={W}:{H}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop={W}:{H}:(iw-ow)*{f(c.get('cx', 0.5))}:(ih-oh)*{f(c.get('cy', 0.5))}"
@@ -166,6 +167,7 @@ class Render:
         fps, cs = doc["fps"], [c for c in D.track(doc, "overlay") if c["at"] * doc["fps"] < frames]
         if not cs:
             return body
+        cs = [dict(c, path=self.fine(c, W, H, fps, stop)) for c in cs]
         looks = [self.look(doc, c) for c in cs]
         p, have = self._file("pic", ".mp4", os.path.basename(body), [[self.mark(c["path"]), {k: v for k, v in c.items() if k not in ("id", "name", "from", "path", "vol", "mute")}] for c in cs], looks)
         if have:
@@ -177,7 +179,7 @@ class Render:
             box = c.get("box") or "full"
             if box == "full":
                 size, x, y = f"scale={W}:{H}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop={W}:{H}:(iw-ow)*{f(c.get('cx', 0.5))}:(ih-oh)*{f(c.get('cy', 0.5))}", "0", "0"
-                if c.get("fit") == "whole":
+                if c.get("fit") != "fill":
                     size, x, y = f"scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos", "(W-w)/2", "(H-h)/2"
             else:
                 size, x, y = f"scale={max(2, round(W * box['w'] / 2) * 2)}:-2:flags=lanczos", f"W*{f(box['x'])}-w/2", f"H*{f(box['y'])}-h/2"

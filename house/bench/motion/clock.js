@@ -1,6 +1,6 @@
 // 시계를 집이 쥔다: 장면 코드가 보는 때(Date · performance · 타이머 · requestAnimationFrame · CSS 움직임)는 모두 __to(초) 로 옮긴 때다. 그래서 찍는 데 얼마가 걸리든 한 장도 빠지지 않는다.
 (() => {
-  let now = 0, n = 1, raf = [], timers = [];
+  let now = 0, n = 1, dot = null, flip = 0, raf = [], timers = [];
   const RD = Date, base = 1.7e12, born = new WeakMap(), err = [];
   class D extends RD { constructor(...a) { a.length ? super(...a) : super(base + now); } static now() { return base + now; } }
   window.Date = D;
@@ -32,6 +32,9 @@
       if (!born.has(a)) born.set(a, now > 0 && a.startTime !== null && window.__ready ? now : 0);
       a.pause(); a.currentTime = now - born.get(a);
     }
+    // 화면에 바뀐 것이 하나도 없으면 크롬이 새 장을 내주지 않아 찍기가 멎는다: 보이지 않는 점 하나를 늘 옮긴다
+    if (!dot) { dot = document.createElement('i'); dot.style.cssText = 'position:fixed;top:0;width:2px;height:2px;background:rgba(0,0,0,.001);pointer-events:none;z-index:2147483647'; document.documentElement.append(dot); }
+    dot.style.left = (flip ^= 1) * 3 + 'px';
     window.__ready = true;
     await document.fonts.ready;
     return err.length;

@@ -15,8 +15,8 @@ const K = (() => {
   const text = (up, s, size, css = '', max = W * .88, lines = 3) => {
     const x = el(up, `font-size:${size}px;line-height:1.16;max-width:${max}px;word-break:keep-all;overflow-wrap:normal;text-wrap:balance;white-space:pre-line;width:max-content;${css}`, String(s));
     x.dataset.text = 1;
-    const lh = () => parseFloat(getComputedStyle(x).lineHeight) || size * 1.16;
-    for (let z = size, k = 0; k < 40 && (x.scrollWidth > max + 1 || x.offsetHeight > lh() * (lines + .4) || lone(x)); k++) x.style.fontSize = (z *= .95) + 'px';
+    const lh = () => parseFloat(getComputedStyle(x).lineHeight) || size * 1.16, pad = () => { const c = getComputedStyle(x); return parseFloat(c.paddingTop) + parseFloat(c.paddingBottom); };
+    for (let z = size, k = 0; k < 40 && (x.scrollWidth > max + 1 || x.offsetHeight - pad() > lh() * (lines + .4) || lone(x)); k++) x.style.fontSize = (z *= .95) + 'px';
     return x;
   };
   // 두 줄 이상인데 어느 줄이 두 글자 이하인가

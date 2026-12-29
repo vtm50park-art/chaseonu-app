@@ -7,7 +7,7 @@
   const ring = K.svg(s, 'circle', { cx, cy, fill: 'none', stroke: p.color });
   const sheen = `background:linear-gradient(170deg,${K.shade(p.color, .55)} 8%,${p.color} 42%,${K.shade(p.color, -.38)} 62%,${K.shade(p.color, .35)} 92%);-webkit-background-clip:text;color:transparent;`;
   const wrap = K.el(box, `position:relative;filter:drop-shadow(0 ${K.U * .7}px ${K.U * .2}px rgba(0,0,0,.55))`);
-  const x = K.text(wrap, p.text, K.U * 25, `font-weight:900;letter-spacing:-.05em;line-height:1.04;padding:.02em .06em .1em;${p.shine === false ? `color:${p.color};` : sheen}`, K.W * .9, 2);
+  const x = K.text(wrap, p.text, K.U * 25, `font-weight:900;letter-spacing:-.05em;line-height:1.04;padding:.02em .06em .1em;${p.shine === false ? `color:${p.color};` : sheen}`, K.W * .85, 2);
   const sub = p.sub ? K.text(box, p.sub, K.U * 5.6, `position:relative;margin-top:${K.U * 1.5}px;font-weight:600;color:${p.ink}`, K.W * .8, 1) : null;
   return (t, v) => {
     const a = K.at(v, 0, .26, 'in'), hit = v - .26, b = K.at(hit, 0, .7, 'spring'), shake = hit > 0 ? Math.exp(-hit * 11) * K.U * 1.6 : 0;

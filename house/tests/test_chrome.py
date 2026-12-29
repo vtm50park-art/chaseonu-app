@@ -63,11 +63,14 @@ class Chrome(base.House):
         cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
         threading.Thread(target=cls.site.serve_forever, daemon=True).start()
         cls.at = f"http://127.0.0.1:{cls.site.server_address[1]}"
-        cls.x = subprocess.Popen(["Xvfb", ":77", "-screen", "0", "1400x1000x24"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.environ["DISPLAY"] = ":77"
-        time.sleep(0.7)
+        r, w = os.pipe()      # 빈 화면 번호를 스스로 고르게(시험 둘이 같이 돌아도 서로 끄지 않는다)
+        cls.x = subprocess.Popen(["Xvfb", "-displayfd", str(w), "-screen", "0", "1400x1000x24"], pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.close(w)
+        os.environ["DISPLAY"] = ":" + os.read(r, 20).decode().strip()
+        os.close(r)
         c = cls.app.chrome
-        c.exe, c.args = EXE, ["--no-sandbox", "--disable-background-networking", "--disable-component-update", "--disable-sync", f"--load-extension={c.folder}", "--disable-gpu"]
+        # 크로미움은 켜지면 제 새 판과 구글을 묻는다. 시험에서는 이 PC 밖으로 나가는 길을 통째로 막는다
+        c.exe, c.args = EXE, ["--no-sandbox", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost", f"--load-extension={c.folder}", "--disable-gpu"]
         cls.stop = threading.Event()
 
     @classmethod
@@ -177,7 +180,24 @@ class Chrome(base.House):
         self.assertLess(time.time() - t0, 12)
         self.do("type", name="이름", text="다시")
         self.app.chrome.sock.close()
+        self.until(lambda: not self.app.chrome.on.is_set())
+        d = self.app.browser.desks[1]
+        with self.assertRaises(Exception):
+            self.app.browser._tab(d)
+        self.assertTrue(d.tabs)      # 끊긴 사이에 책상을 비우지 않는다
         self.assertIn("보냄:다시", self.do("click", text="보내기") if "신청서" in self.do("look") else "")
+
+    def test_15_closed_window(self):
+        """크롬 창이 통째로 닫혀도 다시 켜고 보던 화면부터 이어 간다."""
+        self.do("open", url=self.at + "/menu")
+        p = self.app.chrome.proc
+        p.terminate()
+        p.wait(10)
+        self.until(lambda: not self.app.chrome.on.is_set())
+        self.app.chrome.opened = 0
+        t = self.do("click", text="알림")
+        self.assertTrue("다시 열었습니다" in t and "메뉴" in t, t)
+        self.assertIn("알림창: 「안녕」", self.do("click", text="알림"))
 
     def test_10_human(self):
         """사람 확인: 자리를 띄우고 기다리는 동안 다른 대화는 계속되고, 누르신 자리가 그 창으로 가고, 하던 일을 이어 간다."""

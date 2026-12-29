@@ -48,7 +48,7 @@ def num(v, lo, hi, first=None) -> float:
 
 
 def size_of(v, now=(1440, 2560)) -> list:
-    if v in SIZES:
+    if isinstance(v, str) and v in SIZES:
         return list(SIZES[v])
     m = re.fullmatch(r"\s*(\d{2,5})\s*[x:×*]\s*(\d{2,5})\s*", str(v)) if isinstance(v, str) else None
     w, h = (int(m.group(1)), int(m.group(2))) if m else (v[0], v[1]) if isinstance(v, (list, tuple)) and len(v) == 2 else now
@@ -278,16 +278,18 @@ class Desk:
             c["style"] = r["style"]
 
     def o_edit(self, doc, a):
-        """글 클립의 글 · 모양 · 자리, 겹치기의 자리 · 크기 · 진하기를 고친다."""
-        k, _cs, _n, c = self.find(doc, a.get("clip"), ("text", "overlay"))
+        """글 클립의 글 · 모양 · 자리, 겹치기의 자리 · 크기 · 진하기, 소리의 갈래(role)를 고친다."""
+        k, _cs, _n, c = self.find(doc, a.get("clip"), ("text", "overlay", "audio"))
         if k == "text":
             if a.get("text") is not None:
                 guard(a["text"])
                 c["text"] = T.clean(a["text"])[:600] or c["text"]
             self._text(c, a)
             c.update({x: round(num(a[x], 0 if x == "at" else 0.1, 36000), 3) for x in ("at", "len") if a.get(x) is not None})
-        else:
+        elif k == "overlay":
             self._box(c, a)
+        elif a.get("role") in ("music", "voice", "sfx"):
+            c["role"] = a["role"]
 
     def o_trim(self, doc, a):
         """쓸 구간. in · out 은 원본의 초. head · tail 은 앞뒤에서 덜어 낼 초(보이는 시간)."""

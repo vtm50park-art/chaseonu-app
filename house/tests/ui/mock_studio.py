@@ -35,11 +35,11 @@ class Studio:
 
     def result(self, name, w, h, d, p, job=0, before=False, kind="image", settings=None, compare=False):
         i = next(N)
-        u = f"shot{i}.svg"
-        self.files[u] = ("image/svg+xml", self.art(name + str(p["id"]) + str(0 if compare else i), w, h))
+        u = f"shot{i}.webp"
+        self.files[u] = ("image/webp", self.art(name + str(p["id"]) + str(0 if compare else i), w, h))
         r = {"id": f"r{i}", "job": job, "name": f"{d}_{i}.png", "url": "/media/" + ("clip.webm" if kind == "video" else u), "kind": kind, "w": 720 if kind == "video" else w, "h": 480 if kind == "video" else h, "seed": 88000 + i, "preset": p["id"], "day": d, "settings": settings or {"preset": p["id"], "shot": p["shot"], "quality": p["quality"], "loras": p["loras"]}, "compare": compare}
         if before:
-            self.files["b" + u] = ("image/svg+xml", self.files[u][1].replace(b"<rect", b'<filter id="z"><feColorMatrix type="saturate" values=".15"/></filter><g filter="url(#z)"><rect', 1).replace(b"</svg>", b"</g></svg>"))
+            self.files["b" + u] = ("image/webp", self.art("앞" + u, w, h))
             r["before"] = "/media/b" + u
         OUT.insert(0, r)
         return r

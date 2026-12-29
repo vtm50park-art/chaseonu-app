@@ -237,6 +237,16 @@ class Rest(base.House):
         self.until(lambda: "max-age" in self.raw("GET", s + "?w=600")[0].getheader("Cache-Control"))
         self.assertEqual(self.raw("GET", s + "?w=600")[1], b"not a picture")
 
+    def test_brain_pair(self):
+        """state 의 두뇌 짝: 이 PC 에 있는 것만, 깊은 것 먼저."""
+        got = lambda: (setattr(self.app.eng, "seen_pair", (0.0, [])), self.call("GET", "/api/state")["brain"]["pair"])[1]      # noqa: E731
+        self.assertEqual(got(), ["brain-a:latest", "brain-b:latest"])
+        b = self.brain.models.pop("brain-b:latest")
+        try:
+            self.assertEqual(got(), ["brain-a:latest"])
+        finally:
+            self.brain.models["brain-b:latest"] = b
+
     def test_face_and_rooms(self):
         """얼굴 크기 칸, 그리고 따로 지은 방이 약속대로 붙는지."""
         self.assertEqual(self.call("GET", "/api/look")["face"], "small")

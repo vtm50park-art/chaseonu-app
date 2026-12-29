@@ -115,7 +115,7 @@ class FF:
                 p.kill()
                 p.wait()
             t.join(5)
-            p.stdout.close()
+            p.stdout.close(), p.stderr.close()
         if stop is not None and stop.is_set():
             _drop(tmp)
             raise Halt()

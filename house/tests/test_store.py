@@ -8,6 +8,7 @@ import zlib
 
 import base
 import flows
+import sites
 from fakes import LORA_XL, SDXL, ZIMG, gguf, st
 
 BODY = os.urandom(3 << 20)
@@ -18,9 +19,16 @@ class Shop(base.House):
     sites = comfy = True
 
     @classmethod
+    def tearDownClass(cls):
+        sites.mf.free_bytes = cls.free
+        super().tearDownClass()
+
+    @classmethod
     def setUpClass(cls):
         super().setUpClass()
         n = cls.net
+        cls.free = sites.mf.free_bytes      # 시험하는 PC 의 남은 디스크에 따라 답이 달라지지 않게
+        sites.mf.free_bytes = lambda p: 500 << 30
         n.put_hf("maker/zimage-pretty", {"아무이름.safetensors": st(ZIMG, body=BODY)}, tags=["diffusion-single-file"], pipeline_tag="text-to-image")
         n.put_hf("comfyanonymous/flux_text_encoders", {"clip_l.safetensors": b"c" * 900, "t5xxl_fp16.safetensors": b"t" * 900})
         n.put_hf("Comfy-Org/Z-Image-Turbo", {"split_files/text_encoders/qwen_3_4b.safetensors": st({"model.layers.0.self_attn.q_proj.weight": (2560, 2560)}), "split_files/vae/ae.safetensors": st({"decoder.conv_in.weight": (512, 16, 3, 3), "encoder.conv_in.weight": (128, 3, 3, 3)})})

@@ -147,6 +147,41 @@ class Watch(unittest.TestCase):
         j = self.end(d, files=[a], ask="")
         self.assertEqual((j["state"], len(j["says"])), ("done", 2))
 
+    def test_whisper_py(self):
+        """faster-whisper 자식 프로그램: 가짜 꾸러미로 줄을 주고받고, 도중에 넘어지면 들은 데까지 쓰고 알려 준다."""
+        try:
+            import numpy      # noqa: F401
+        except ImportError:
+            self.skipTest("numpy 가 없음")
+        p = os.path.join(self.dir, "pk", "faster_whisper")
+        os.makedirs(p)
+        with open(os.path.join(p, "__init__.py"), "w", encoding="utf-8") as f:
+            f.write("""
+import os
+class S:
+    def __init__(s, a, b, t): s.start, s.end, s.text = a, b, t
+class WhisperModel:
+    def __init__(s, *a, **k): pass
+    def transcribe(s, x, **k):
+        def g():
+            yield S(0.0, 1.0, ' 앞말 ')
+            if os.environ.get('FALL'): raise RuntimeError()
+            yield S(1.0, 2.0, '뒷말')
+        return g(), type('I', (), {'duration': len(x) / 16000, 'language': 'ko'})()
+""")
+        t, keep = watch.Tools(FF()), os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = os.path.dirname(p)
+        try:
+            self.assertEqual(t.hear(self.film, self.dir, threading.Event(), lambda s: None), ([[0.0, 1.0, "앞말"], [1.0, 2.0, "뒷말"]], ""))
+            os.environ["FALL"] = "1"
+            says, why = t.hear(self.film, self.dir, threading.Event(), lambda s: None)
+            self.assertEqual((says, "앞부분만" in why), ([[0.0, 1.0, "앞말"]], True))
+        finally:
+            os.environ.pop("FALL", None)
+            os.environ.pop("PYTHONPATH")
+            if keep:
+                os.environ["PYTHONPATH"] = keep
+
     def test_login(self):
         """로그인해야 보이는 영상: 크롬에서 보는 길로 넘기고, 그 길도 닫혀 있으면 할 일 하나를 알려 준다."""
         d = self.desk(kit.FakeMind(lambda ms: "크롬으로 봄", eye), "login")

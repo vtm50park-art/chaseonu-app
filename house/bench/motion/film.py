@@ -176,9 +176,12 @@ class Studio:
 
     def tab(self, page, w, h, ratio, files) -> Tab:
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
-        c.request("PUT", "/json/new?about:blank")
-        t = Tab(json.loads(c.getresponse().read())["webSocketDebuggerUrl"])
+        c.request("GET", "/json/version")
+        root = Tab(json.loads(c.getresponse().read())["webSocketDebuggerUrl"])
         c.close()
+        i = root.call("Target.createTarget", {"url": "about:blank", "newWindow": True, "width": w, "height": h})["targetId"]      # 창을 따로 열어야 여러 줄기가 서로를 가리지 않는다
+        root.s.close()
+        t = Tab(f"ws://127.0.0.1:{self.port}/devtools/page/{i}")
         self.tabs.append(t)
 
         def serve(q):
