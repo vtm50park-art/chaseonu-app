@@ -1,16 +1,17 @@
 // 대화 화면과 집의 뼈대.
 import { icon } from './icons.js';
 import { blocks, esc } from './md.js';
-import { $, el, api, arr, menu, closeMenu, toast, say, clip, kindOf, nameOf, upload, size, icons, coarse, phone } from './ui.js';
+import { $, el, api, arr, small, creditCard, menu, closeMenu, toast, say, clip, kindOf, nameOf, upload, size, icons, coarse, phone } from './ui.js';
 import { Store } from './store.js';
 import { Decor } from './decor.js';
 import { Meet } from './meet.js';
 import { Teach } from './teach.js';
+import { Studio } from './studio.js';
+import { Bench } from './bench.js';
 
 const S = { state: null, convs: [], gone: new Set(), id: null, busy: false, files: [], queue: null, drafts: new Map(), view: 'chat' };
 const app = $('app'), stage = $('stage'), scroll = $('scroll'), thread = $('thread'), text = $('text');
 icons();
-document.querySelectorAll('[data-face="mark"]').forEach(n => { n._mark = n.innerHTML; });
 houseLook.paint();
 
 /* 문 ------------------------------------------------------------------ */
@@ -54,21 +55,24 @@ function paintBrain() {
 }
 
 /* 길: #/ · #/c/번호 · #/store · #/shelf · #/look ------------------------- */
-const TITLES = { store: '창고', shelf: '내 모델', look: '인테리어', teach: '가르치기' };
+const ROOMS = { teach: Teach, studio: Studio, bench: Bench };
+const TITLES = { store: '창고', shelf: '내 모델', look: '인테리어', teach: '가르치기', studio: '사진관', bench: '작업대' };
 // 배경 그림은 언제나 방 한가운데에 맞춘다.
 const frame = () => { const r = app.hidden || !stage.offsetWidth ? null : stage.getBoundingClientRect(), d = document.documentElement.style; d.setProperty('--bl', r ? r.left + 'px' : '0px'); d.setProperty('--br', r ? Math.max(0, innerWidth - r.right) + 'px' : '0px'); houseLook.measure(); };
 new ResizeObserver(frame).observe(stage);
 function route() {
   if (app.hidden) return;
-  const h = location.hash, m = h.match(/^#\/c\/(.+)$/), v = (h.match(/^#\/(store|shelf|look|teach)/) || [])[1];
-  app.classList.remove('drawer'); closeMenu();
+  const h = location.hash, m = h.match(/^#\/c\/(.+)$/), v = (h.match(/^#\/(studio|bench|store|shelf|look|teach)/) || [])[1];
+  app.classList.remove('drawer'); closeMenu(); if (v !== 'bench') Bench.close();
   document.querySelectorAll('[data-go]').forEach(a => { const on = a.dataset.go === v; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   Decor.show(v === 'look');
   if (v === 'look') { S.view = 'chat'; stage.dataset.view = 'chat'; if (!S.id) openConv(null); paintTitle(); }
-  else if (v) { stage.dataset.view = S.view = v; $('title').textContent = TITLES[v]; if (v === 'teach') { Store.open(''); Teach.open(); } else Store.open(v); paintRooms(); }
+  else if (v) { stage.dataset.view = S.view = v; $('title').textContent = TITLES[v]; if (ROOMS[v]) { Store.open(''); ROOMS[v].open(); } else Store.open(v); paintRooms(); }
   else { stage.dataset.view = S.view = 'chat'; openConv(m ? decodeURIComponent(m[1]) : null); }
-  setTimeout(houseLook.measure, 350);
+  houseLook.room(v && v !== 'look' ? v : ''); stage.style.setProperty('--sc', 0); setTimeout(houseLook.measure, 350);
 }
+// 방 이름이 놓인 위쪽은 사진이 보이고, 내리면 글이 읽히게 덮인다.
+document.querySelectorAll('.page').forEach(n => n.addEventListener('scroll', () => stage.style.setProperty('--sc', Math.min(1, n.scrollTop / 90).toFixed(2)), { passive: true }));
 addEventListener('hashchange', route);
 const go = h => { if (location.hash === h || (h === '#/' && !location.hash)) route(); else location.hash = h; };
 
@@ -217,7 +221,7 @@ function build(v) {
   if (v.note) { const n = el(`<div class="msg note" role="alert"><span>${esc(v.note)}</span></div>`), u = V.slice(0, V.indexOf(v)).findLast(x => x.m.role === 'user'); if (u && u.m.text && !arr(u.m.files).length) { const b = el(`<button class="retry">${icon('again')}다시 보내기</button>`); b.onclick = () => { V.splice(V.indexOf(v), 1); n.remove(); post(u.m.text, []); }; n.append(b); } return n; }
   if (v.credit) return card(v);
   if (v.m.role === 'user') return user(v);
-  const n = el(`<article class="msg a"><div class="body"></div><div class="acts"><button class="ib" aria-label="답 복사">${icon('copy')}</button></div></article>`);
+  const n = el(`<article class="msg a"><span class="face by" data-face data-src="${esc(houseLook.face())}"><img src="${esc(houseLook.face())}" alt=""></span><div class="body"></div><div class="acts"><button class="ib" aria-label="답 복사">${icon('copy')}</button></div></article>`);
   n.querySelector('.acts button').onclick = async e => { const b = e.currentTarget; if (await clip(runText(v))) { b.innerHTML = icon('check'); setTimeout(() => { b.innerHTML = icon('copy'); }, 1400); } };
   return n;
 }
@@ -251,7 +255,7 @@ function tick(t) {
 }
 // 답 하나 = 생각 · (글 · 도구 줄 · 그림)… 순서대로. 이미 있는 토막은 그대로 두고 바뀐 것만 고친다.
 function fill(v) {
-  const m = v.m, box = v.el.firstElementChild, want = [];
+  const m = v.m, box = v.el.querySelector('.body'), want = [];
   v.el.classList.toggle('live', !!v.now);
   if (m.think) want.push(['think', p => {
     if (!p) { p = el(`<div class="fold"><button aria-expanded="false">${icon('chev')}<span></span></button><div hidden></div></div>`); p.firstChild.onclick = () => { const o = p.lastChild.hidden; p.lastChild.hidden = !o; p.firstChild.setAttribute('aria-expanded', o); if (o) p.lastChild.textContent = v.m.think; }; }
@@ -308,7 +312,7 @@ function media(list) {
   list.forEach(f => {
     const k = kindOf(f.url, f.kind), u = esc(f.url), nm = f.name || nameOf(f.url);
     if (k === 'image') {
-      const p = el(`<figure class="pic"><button type="button" aria-label="크게 보기"><img src="${u}" alt="${esc(nm)}" decoding="async"></button><a class="ib" href="${u}" download="${esc(nm)}" aria-label="내려받기">${icon('save')}</a></figure>`);
+      const p = el(`<figure class="pic"><button type="button" aria-label="크게 보기"><img src="${small(u, 720)}" alt="${esc(nm)}" decoding="async"></button><a class="ib" href="${u}" download="${esc(nm)}" aria-label="내려받기">${icon('save')}</a></figure>`);
       p.firstChild.onclick = () => zoom(list.filter(x => kindOf(x.url, x.kind) === 'image'), f); n.append(p);
     } else if (k === 'video') n.append(el(`<figure class="pic"><video src="${u}" controls playsinline preload="metadata"></video></figure>`));
     else if (k === 'audio') n.append(el(`<audio class="full" src="${u}" controls preload="metadata"></audio>`));
@@ -327,14 +331,7 @@ function credit(c) {
   v = { m: { id: 'c' + c.id }, credit: { state: 'wait', ...c }, after: l && l.m.id }; V.push(v); mount(v); settle();
   if (v.credit.state === 'wait') say('크레딧 승인을 기다립니다');
 }
-function card(v) {
-  const c = v.credit, e = c.estimate, num = typeof e === 'number' || /^[\d.,]+$/.test(e || '');
-  const n = el(`<section class="msg credit ${esc(c.state)}" aria-label="크레딧 승인"><span class="svc">${esc(c.service || '')}</span><p class="what">${esc(c.what || '')}</p><p class="est">${esc(num ? Number(String(e).replace(/,/g, '')).toLocaleString('ko-KR') : e || '')}${num ? '<small>크레딧</small>' : ''}</p></section>`);
-  if (c.state !== 'wait') { n.append(el(`<div class="end">${icon(c.state === 'ok' ? 'check' : 'close')}${c.state === 'ok' ? '승인했습니다' : '이번에는 넘어갔습니다'}</div>`)); return n; }
-  const a = el('<div class="act"><button class="solid">승인</button><button class="ghost">안 함</button></div>');
-  [...a.children].forEach((b, i) => { b.onclick = async () => { [...a.children].forEach(x => { x.disabled = true; }); try { await api('/api/credit/' + encodeURIComponent(c.id), 'POST', { ok: i === 0 }); credit({ ...c, state: i === 0 ? 'ok' : 'no' }); } catch (x) { [...a.children].forEach(y => { y.disabled = false; }); toast(x.message); } }; });
-  n.append(a); return n;
-}
+const card = v => { const n = creditCard(v.credit, credit); n.classList.add('msg'); return n; };
 
 /* 스크롤: 위를 보고 계시면 끌어내리지 않는다 */
 let stick = true, lastTop = 0;
@@ -446,7 +443,7 @@ let conf = null, savedT = 0;
 const saved = t => { $('setSaved').textContent = t; clearTimeout(savedT); savedT = setTimeout(() => { $('setSaved').textContent = ''; }, 1600); };
 async function put(body) { try { const r = await api('/api/settings', 'PUT', body); if (r && r.brains) conf = r; saved('저장됨'); return true; } catch (e) { saved(e.message); return false; } }
 async function settings() {
-  if (!$('settings').open) $('settings').showModal();
+  loadWho(); if (!$('settings').open) $('settings').showModal();
   try { conf = await api('/api/settings'); } catch (e) { saved(e.message); return; }
   paintSettings();
   let k = null; try { k = await api('/api/keys'); } catch (e) {} keys(k);
@@ -488,6 +485,15 @@ function keys(k) {
 function radios(box) { box.addEventListener('keydown', e => { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const b = [...box.querySelectorAll('[role=radio]')], i = b.indexOf(document.activeElement); const n = (i + d + b.length) % b.length; b[n].click(); (box.querySelectorAll('[role=radio]')[n] || b[n]).focus(); }); }
 radios($('setBrains').lastElementChild); radios($('setTheme'));
 $('setTheme').onclick = e => { const v = e.target.dataset.v; if (!v) return; Decor.change({ theme: v }); [...$('setTheme').children].forEach(b => b.setAttribute('aria-checked', b.dataset.v === v)); };
+// 이름 · 부르는 말 · 말투
+let who = {}, wt = 0; const due = new Set(); const whoIn = [...document.querySelectorAll('[data-h]')];
+const drawWho = () => { whoIn.forEach(i => { if (i !== document.activeElement) i.value = who[i.dataset.h] || (i.dataset.h === 'name' ? houseLook.get().name : ''); }); $('setWho').querySelectorAll('.traits button').forEach(b => b.setAttribute('aria-pressed', b.textContent === who.tone)); };
+$('setWho').querySelector('.traits').innerHTML = ['차분하게', '다정하게', '시원하게', '재치 있게'].map(t => `<button type="button">${t}</button>`).join('');
+const loadWho = async () => { if (due.size) return; try { who = (await api('/api/hello')) || {}; drawWho(); } catch (e) {} };
+const keepWho = async k => { clearTimeout(wt); if (k) due.add(k); if (!due.size) return; const o = Object.fromEntries([...due].map(x => [x, who[x]])); due.clear(); try { await api('/api/hello', 'PUT', o); $('setSaved').textContent = '저장됨'; setTimeout(() => { $('setSaved').textContent = ''; }, 1400); } catch (e) { toast(e.message); } };
+whoIn.forEach(i => { const k = i.dataset.h; i.oninput = () => { who[k] = i.value.trim(); if (k === 'name') houseLook.set({ ...houseLook.get(), name: who.name }); due.add(k); drawWho(); clearTimeout(wt); wt = setTimeout(keepWho, 800); }; i.onblur = () => keepWho(); });
+$('setWho').querySelector('.traits').onclick = e => { const b = e.target.closest('button'); if (b) { who.tone = b.textContent; drawWho(); keepWho('tone'); } };
+addEventListener('house:hello', loadWho);
 let pt = 0; const keepPersona = () => { clearTimeout(pt); if (conf && $('persona').value !== (conf.persona || '')) { conf.persona = $('persona').value; put({ persona: conf.persona }); } };
 $('persona').oninput = () => { clearTimeout(pt); pt = setTimeout(keepPersona, 900); }; $('persona').onblur = keepPersona;
 $('settings').addEventListener('close', keepPersona);
@@ -498,8 +504,14 @@ $('again').onclick = () => { $('settings').close(); go('#/'); Meet.open(); };
 $('logout').onclick = async () => { try { await api('/api/logout', 'POST', {}); } catch (e) {} S.id = null; S.convs = []; V = []; S.files = []; S.drafts.clear(); chips(); text.value = ''; delete stage.dataset.ready; thread.replaceChildren(); gate(false); };
 
 /* 뼈대 */
-const startNew = () => { if (S.id || S.view !== 'chat' || location.hash.startsWith('#/look')) { if (location.hash.startsWith('#/look')) openConv(null); go('#/'); } else { app.classList.remove('drawer'); } text.focus(); };
+const startNew = () => { if (S.id || S.view !== 'chat' || location.hash.startsWith('#/look')) { if (location.hash.startsWith('#/look')) openConv(null); go('#/'); } else { app.classList.remove('drawer'); } text.focus(); setTimeout(() => text.focus(), 60); };
 $('newBtn').onclick = $('newTop').onclick = startNew;
+// 왼쪽 위 얼굴이나 이름을 길게 누르면 방만 남고, 다시 누르면 돌아온다.
+const blank = () => { if ($('blank')) return; const b = el('<button id="blank" aria-label="돌아가기"></button>'); document.documentElement.classList.add('blank'); document.querySelectorAll('video,audio').forEach(m => !m.closest('#bg') && m.pause()); document.activeElement && document.activeElement.blur(); document.body.append(b); let ready = false; setTimeout(() => { ready = true; }, 350); const back = e => { e.preventDefault(); if (!ready) return; b.remove(); document.documentElement.classList.remove('blank'); removeEventListener('keydown', back, true); }; b.onclick = back; addEventListener('keydown', back, true); };
+[document.querySelector('.brand'), $('title'), $('sideShow'), $('hello').querySelector('h1')].forEach(n => { let t = 0, did = false, x = 0, y = 0; const off = () => clearTimeout(t);
+  n.addEventListener('pointerdown', e => { did = false; x = e.clientX; y = e.clientY; off(); t = setTimeout(() => { did = true; blank(); }, 480); }); n.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 12) off(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => n.addEventListener(k, off)); n.addEventListener('click', e => { if (did) { e.preventDefault(); e.stopImmediatePropagation(); did = false; } }, true); n.addEventListener('contextmenu', e => { if (did || coarse.matches) e.preventDefault(); }); n.draggable = false; });
+$('fresh').onclick = () => location.reload();
 $('sideHide').onclick = () => { if (phone.matches) app.classList.remove('drawer'); else { app.classList.add('wide'); keepSide('1'); $('sideShow').focus(); } };
 $('sideShow').onclick = () => { if (phone.matches) { app.classList.add('drawer'); $('sideHide').focus(); } else { app.classList.remove('wide'); keepSide('0'); $('sideHide').focus(); } };
 const keepSide = v => { try { localStorage.setItem('house.side', v); } catch (e) {} };

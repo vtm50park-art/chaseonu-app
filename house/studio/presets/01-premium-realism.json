@@ -1,0 +1,94 @@
+{
+ "v": 1,
+ "id": "01-premium-realism",
+ "name": "VTM PREMIUM REALISM",
+ "say": "고급 초실사 인물 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A photograph from a full-frame camera, straight raw conversion, neutral colour, quiet confidence",
+  "near": "Unretouched skin with visible pores, fine peach fuzz, faint freckles and uneven natural colour, tiny lines around the eyes, one small catchlight in each eye, a few loose flyaway hairs crossing the light",
+  "far": "natural untouched skin tone, individual strands of hair, real fabric weight"
+ },
+ "tags": "raw photo, natural skin texture, visible pores, peach fuzz, flyaway hairs, subtle skin imperfections, realistic catchlight, neutral color",
+ "avoid": "beauty filter, glossy skin, heavy makeup",
+ "shot": {
+  "framing": "half",
+  "facing": "45",
+  "angle": "eye",
+  "lens": "85",
+  "light": "natural",
+  "ratio": "4:5"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.2
+  },
+  "Flux 2 Dev": {
+   "guidance": 2.8
+  },
+  "SDXL 계열": {
+   "cfg": 4.0,
+   "sampler": "dpmpp_2m_sde",
+   "scheduler": "karras"
+  },
+  "SD 1.5": {
+   "cfg": 5.0
+  },
+  "Qwen-Image": {
+   "cfg": 2.8
+  },
+  "Z-Image": {
+   "steps_x": 1.15
+  },
+  "Chroma": {
+   "cfg": 3.0
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.35,
+   "denoise": 0.26
+  },
+  "face": {
+   "on": "standard",
+   "denoise": 0.26,
+   "pad": 0.55,
+   "most": 2
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.34,
+   "pad": 0.5,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.5
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.22,
+   "contrast": 0.98,
+   "saturation": 0.94,
+   "warmth": 0.04,
+   "bloom": 0.0,
+   "grain": 0.16,
+   "grain_size": 1.2
+  }
+ },
+ "lora_kinds": [
+  [
+   "skin",
+   0.45
+  ],
+  [
+   "detail",
+   0.25
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

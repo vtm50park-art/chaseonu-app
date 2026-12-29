@@ -37,6 +37,16 @@ export function toast(text, { undo, after, ms = undo ? 5000 : 2600 } = {}) {
 const flushers = new Set();
 addEventListener('pagehide', () => [...flushers].forEach(f => f(true)));
 
+// 크레딧 승인 카드. 여러 컷이면 lines 로 한 장에 묶고, 아래에 합을 적는다.
+export function creditCard(c, done) {
+  const say1 = e => { const num = typeof e === 'number' || /^[\d.,]+$/.test(e || ''); return `${esc(num ? Number(String(e).replace(/,/g, '')).toLocaleString('ko-KR') : e || '')}${num ? '<small>크레딧</small>' : ''}`; }, ls = arr(c.lines);
+  const n = el(`<section class="credit ${esc(c.state || 'wait')}" aria-label="크레딧 승인"><span class="svc">${esc(ls.length ? '바깥에서 만들기' : c.service || '')}</span><p class="what">${esc(c.what || '')}</p><p class="est">${say1(c.estimate ?? c.total)}</p>${ls.length ? `<ul>${ls.map(l => `<li><b>${esc(l.service)}</b><span>${esc(l.what || '')}${l.count ? ` ${l.count}컷` : ''}</span><em>${say1(l.estimate)}</em></li>`).join('')}</ul>` : ''}</section>`);
+  if (c.state && c.state !== 'wait') { n.append(el(`<div class="end">${icon(c.state === 'ok' ? 'check' : 'close')}${c.state === 'ok' ? '승인했습니다' : '이번에는 넘어갔습니다'}</div>`)); return n; }
+  const a = el('<div class="act"><button type="button" class="solid">승인</button><button type="button" class="ghost">안 함</button></div>');
+  [...a.children].forEach((b, i) => { b.onclick = async () => { [...a.children].forEach(x => { x.disabled = true; }); try { await api('/api/credit/' + encodeURIComponent(c.id), 'POST', { ok: i === 0 }); done({ ...c, state: i === 0 ? 'ok' : 'no' }); } catch (x) { [...a.children].forEach(y => { y.disabled = false; }); toast(x.message); } }; });
+  n.append(a); return n;
+}
+
 let open = null;
 export function menu(anchor, items) {
   closeMenu();
@@ -84,6 +94,8 @@ export function kindOf(url, given) {
 }
 // 이 집 안의 주소만 그림으로 건다.
 export const here = u => typeof u === 'string' && (/^\/(?!\/)/.test(u) || u.startsWith('blob:')) ? u : '';
+// 목록에서는 줄인 그림. 집 안 파일(/media/)과 거쳐 오는 그림(/api/store/thumb)에 폭을 붙인다.
+export const small = (u, w) => u && /^\/(media\/|api\/store\/thumb)/.test(u) && !/\.(svg|gif|mp4|webm|mov)(\?|$)/i.test(u) ? `${u}${u.includes('?') ? '&' : '?'}w=${w * (devicePixelRatio > 1 ? 2 : 1) > 1600 ? 1600 : w * (devicePixelRatio > 1 ? 2 : 1)}` : u;
 export const nameOf = u => { try { return decodeURIComponent(String(u).split(/[?#]/)[0].split('/').pop()); } catch (e) { return String(u); } };
 export async function upload(file, name, on) {
   return new Promise((ok, no) => {

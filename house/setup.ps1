@@ -4,9 +4,9 @@
 # - 단계마다 「됨 / 안 됨」 한 줄. 끝에 자가 점검 표.
 # - 로그인 · 비밀번호 · 열쇠는 묻지 않는다. 마지막에 어디서 하는지만 적어 준다.
 #   -Root C:\다른자리   모델 · 그림 · 자료가 놓일 자리(기본 C:\chaseonu-house)
-#   -BothBrains         오가는 두뇌 둘을 다 받는다(기본은 첫 두뇌 하나)
+#   -OneBrain           기본 두뇌 하나만 받는다(그냥 돌리면 단추 하나로 오갈 빠른 두뇌까지 둘)
 #   -SkipBrain -SkipComfy -SkipCheck   그 단계를 뒤로 미룬다
-param([string]$Root = "C:\chaseonu-house", [switch]$BothBrains, [switch]$SkipBrain, [switch]$SkipComfy, [switch]$SkipCheck)
+param([string]$Root = "C:\chaseonu-house", [switch]$OneBrain, [switch]$SkipBrain, [switch]$SkipComfy, [switch]$SkipCheck)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -116,10 +116,6 @@ Step "새 집" {
         $code = Run $py @("-m", "venv", (Join-Path $Root "py"))
         if ($code -ne 0) { throw "이 집만 쓰는 파이썬 방을 만들다 멈췄습니다($code). 다시 돌리면 이어집니다" }
     }
-    if ((Run $venv @("-c", "import playwright, PIL")) -ne 0) {      # 크롬 손 · 사진 고치기
-        $code = Run $venv @("-m", "pip", "install", "--disable-pip-version-check", "playwright", "pillow")
-        if ($code -ne 0) { throw "크롬을 다루는 꾸러미(playwright)를 받다가 멈췄습니다. 다시 돌리면 이어집니다" }
-    }
     $made = -not (Test-Path -LiteralPath $Config)
     $t = [IO.File]::ReadAllText($(if ($made) { Join-Path $House "config.example.json" } else { $Config }), $Utf8)
     if ($made) { $t = $t.Replace("C:/chaseonu-house", $Root.TrimEnd("\").Replace("\", "/")) }
@@ -155,7 +151,7 @@ Step "두뇌 받기" {
     if (-not (Ollama-Up $cfg.ollama_url)) { Start-Process -FilePath $exe -ArgumentList "serve" -WindowStyle Hidden }
     foreach ($i in 1..60) { if (Ollama-Up $cfg.ollama_url) { break }; Start-Sleep -Seconds 1 }
     $names = @([string]$cfg.model)
-    if ($BothBrains) { $names += @($cfg.brain_pair) }
+    if (-not $OneBrain) { $names += @($cfg.brain_pair) }
     foreach ($n in ($names | Where-Object { $_ } | Select-Object -Unique)) {
         $have = @((Invoke-RestMethod -Uri "$($cfg.ollama_url)/api/tags" -TimeoutSec 10).models | ForEach-Object { $_.name })
         if ($have -contains $n) { Write-Host "  이미 있음 · $n"; continue }
@@ -185,7 +181,7 @@ Step "켜질 때 저절로 켜지기" {
 }
 
 Step "바탕화면 바로가기" {
-    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "$TaskName.lnk"))
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "차선우.lnk"))
     $lnk.TargetPath = "powershell.exe"
     $lnk.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $House "start.ps1") + '"'
     $lnk.WorkingDirectory = $House; $lnk.WindowStyle = 7
@@ -214,11 +210,12 @@ if (-not $SkipCheck -and (Test-Path -LiteralPath $Config)) {
 Write-Host ""
 Write-Host "================ 모아 보기"
 $Rows | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
-$left = @($Rows | Where-Object { $_."결과" -ne "됨" }).Count
+$left = @($Rows | Where-Object { $_."결과" -eq "안 됨" }).Count
 if ($left) { Write-Host "안 된 것이 $left 개 있습니다. 까닭을 본 뒤 이 파일을 다시 돌리면 된 것은 건너뛰고 이어집니다." }
 Write-Host "이제 사람이 할 일:"
-Write-Host "  1) 바탕화면 「$TaskName」 → 첫 비밀번호 정하기(이 PC 화면에서만 열립니다)"
-Write-Host "  2) 첫 만남에서 이름 · 부르는 말 · 말투 정하기"
+Write-Host "  1) 바탕화면 「차선우」 → 첫 비밀번호 정하기(이 PC 화면에서만 열립니다)"
+Write-Host "  2) 첫 만남에서 부르는 말 · 말투 보기(차선우 · 본부장님으로 되어 있습니다)"
 Write-Host "  3) 필요할 때: 화면의 열쇠(허깅페이스 · Civitai) · 잇기(바깥 도구) · 이 집이 여는 크롬 창에서 사이트 로그인"
+Write-Host "  4) 크롬 손: 화면에서 「크롬 열어 줘」 → 열린 크롬 창에 적힌 세 줄대로 확장을 한 번 넣기(SETUP.md 6번)"
 if (-not $left) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $House "start.ps1") }
 exit $left

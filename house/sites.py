@@ -31,7 +31,7 @@ KIND_OF_CIVITAI = {t.lower(): k for k, ts in CIVITAI.items() if k != "video" for
 QUANT = re.compile(r"(?i)(?<![a-z0-9])(ud-)?(iq\d\w*|q\d\w*|bf16|f16|f32|fp16|mxfp4\w*)(?=[.\-_]|$)")
 NOT_BODY = re.compile(r"(?i)mmproj|imatrix|(^|/)mtp[/-]|draft|(?<![a-z])(patch|lora|adapter|vocab)(?![a-z])")
 class Say(Exception):
-    """하지 못한 까닭 한 줄(주인과 두뇌에게 그대로 보인다)."""
+    """하지 못한 까닭 한 줄(본부장님과 두뇌에게 그대로 보인다)."""
 
 
 def _int(v):

@@ -53,11 +53,25 @@ def load(path: str) -> dict:
     cfg["attach_dir"] = cfg.get("attach_dir") or os.path.join(d, "attachments")
     cfg["my_tools_dir"] = cfg.get("my_tools_dir") or os.path.join(d, "my_tools")
     cfg["keys_file"] = os.path.join(d, "connectors", "model_keys.json")
-    t["_browser_profile_new"] = True
     for p in (d, cfg["attach_dir"], cfg["my_tools_dir"], t["files_dir"], t["images_dir"], t["videos_dir"], t["pc_work_dir"],
               t["comfy_workflows_dir"], cfg["media_edit"]["out_dir"], cfg["connectors"]["elevenlabs"]["audio_dir"]):
         os.makedirs(p, exist_ok=True)
     return cfg
+
+
+WHO = {"name": "차선우", "call_me": "본부장님"}      # 처음 이름과 부름말
+call = dict(WHO)      # 지금 것(첫 만남이나 말로 바꾸면 여기가 바뀐다)
+_TAIL = {"이": "가", "은": "는", "을": "를", "과": "와", "이라고": "라고", "으로": "로"}
+
+
+def me(text: str) -> str:
+    """이 집이 지은 말의 이름과 부름말을 지금 것으로."""
+    if call == WHO:
+        return text
+    last = ord(call["call_me"][-1]) - 0xAC00
+    bare = 0 <= last < 11172 and last % 28 == 0      # 받침이 없으면 토씨가 바뀐다
+    text = re.sub(r"본부장님(이라고|으로|이|은|을|과)?(?![가-힣]*습니다)", lambda m: call["call_me"] + ((_TAIL[m.group(1)] if bare else m.group(1)) if m.group(1) else ""), text)
+    return text.replace("차선우", call["name"])
 
 
 _LABELED = re.compile(r"(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|bearer|authorization|비밀번호|토큰)[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?)([^\s\"',;}{]{6,})")

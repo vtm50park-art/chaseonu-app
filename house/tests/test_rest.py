@@ -90,18 +90,30 @@ class Rest(base.House):
 
     # ---------------------------------------------------------------- 첫 만남 · 가르치기
     def test_hello(self):
-        """이름은 비어 있고, 화면으로도 말로도 정한다."""
-        self.assertNotIn("차선우", self.app.system())
-        h = self.call("PUT", "/api/hello", {"name": "보리", "call_me": "대장", "tone": "다정하게"})
-        self.assertTrue(h["done"] and self.app.look.now()["name"] == "보리" and self.call("GET", "/api/state")["title"] == "보리")
-        self.brain.plan = lambda b: [{"call": ("self_set", {"name": "솔", "traits": "차분함"})}] if not self.said(b)[1] else ["이제 솔입니다"]
-        self.talk("이름을 솔로 하자")
+        """처음부터 차선우이고 본부장님이라 부른다. 성격 글은 글자 하나 안 바꾸고 맨 앞에. 화면으로도 말로도 바꾼다."""
         h = self.call("GET", "/api/hello")
-        self.assertEqual((h["name"], h["call_me"], h["traits"]), ("솔", "대장", "차분함"))
-        self.brain.plan = lambda b: ["네"]
-        self.talk("안녕")
-        s = self.brain.asked[-1]["messages"][0]["content"]
-        self.assertTrue("네 이름은 솔" in s and "대장" in s and "다정하게" in s)
+        self.assertEqual((h["name"], h["call_me"], h["tone"], h["traits"], h["done"]), ("차선우", "본부장님", "", "", False))
+        self.assertEqual(self.call("GET", "/api/state")["title"], "차선우")
+        with open(os.path.join(conf.HOUSE, "persona.md"), encoding="utf-8") as f:
+            own = f.read().strip()
+        front = self.app.system()
+        self.assertTrue(front.startswith(own + "\n"))
+        self.assertTrue(self.call("PUT", "/api/hello", {"done": True})["done"])
+        self.assertEqual(self.app.system(), front)      # 첫 인사를 마쳐도 앞부분은 같은 글자
+        try:
+            self.call("PUT", "/api/hello", {"call_me": "선배", "tone": "다정하게"})
+            self.brain.plan = lambda b: [{"call": ("self_set", {"traits": "차분함"})}] if not self.said(b)[1] else ["네, 선배"]
+            self.talk("차분하게 가자")
+            h = self.call("GET", "/api/hello")
+            self.assertEqual((h["name"], h["call_me"], h["traits"]), ("차선우", "선배", "차분함"))
+            self.brain.plan = lambda b: ["네"]
+            self.talk("안녕")
+            s = self.brain.asked[-1]["messages"][0]["content"]
+            self.assertTrue(s.startswith(own) and "선배" in s and "다정하게" in s)
+            self.assertEqual(conf.me("본부장님이 멈췄습니다. 본부장님께 본부장님은"), "선배가 멈췄습니다. 선배께 선배는")
+        finally:
+            self.call("PUT", "/api/hello", {"name": "", "call_me": "", "tone": "", "traits": ""})
+        self.assertEqual(self.app.system(), front)
 
     def test_learn(self):
         """가르친 것은 관련 있는 말씀에만, 말씀 뒤에 붙는다. 자료 폴더도 읽는다."""
@@ -187,15 +199,72 @@ class Rest(base.House):
         self.assertEqual(m("비밀번호를 바꾸는 법"), "비밀번호를 바꾸는 법")
 
     def test_house_say(self):
-        """도구가 지은 말만 이 집 말로. 읽어 온 글은 글자 하나 바꾸지 않는다."""
+        """도구가 지은 말의 부름말만 따라 바뀐다. 읽어 온 글은 글자 하나 바꾸지 않는다."""
         from toolbox import house_say
-        self.assertEqual(house_say("comfy_hands", "본부장님이 중단했습니다.", True), "주인이 중단했습니다.")
+        self.assertEqual(house_say("comfy_hands", "본부장님이 중단했습니다.", True), "본부장님이 중단했습니다.")
         self.assertEqual(house_say("comfy_image", "미성년으로 표시된 모델이라 쓰지 않습니다.", True), "그런 건 안 보입니다.")
-        for g in ("files_read", "pc_hands", "browser_hands"):
-            t = "첫 줄\n본부장님 앞으로 온 글"
-            self.assertEqual(house_say(g, t, False), t)
-        out = "".join(json.dumps(s["tool"], ensure_ascii=False) for s in self.app.box.specs().values())
-        self.assertNotRegex(out, "본부장|✅")
+        conf.call["call_me"] = "대장"
+        try:
+            self.assertEqual(house_say("comfy_hands", "본부장님께 알려 드리세요. 본부장이 켰을 때만", True), "대장께 알려 드리세요. 대장이 켰을 때만")
+            for g in ("files_read", "pc_hands", "browser_hands"):
+                t = "첫 줄\n본부장님 앞으로 온 글"
+                self.assertEqual(house_say(g, t, False), t)
+            out = "".join(json.dumps(s["tool"], ensure_ascii=False) for s in self.app.box.specs().values())
+            self.assertNotRegex(out, "본부장|주인|✅")
+        finally:
+            conf.call["call_me"] = "본부장님"
+
+    def test_small(self):
+        """?w= 는 줄인 WebP 를 한 번만 만든다. 만드는 동안은 원본, 원본은 그대로."""
+        import subprocess
+        p = os.path.join(self.dir, "큰 그림.png")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=2000x1200,noise=alls=40", "-frames:v", "1", p], check=True)
+        with open(p, "rb") as f:
+            b = f.read()
+        u = json.loads(self.raw("POST", "/api/files", b, {"X-Name": "a.png"})[1])["url"]
+        t = time.time()
+        r, d = self.raw("GET", u + "?w=600")
+        self.assertTrue(d == b and r.getheader("Cache-Control") == "no-store" and time.time() - t < 0.2)
+        r, d = self.until(lambda: (lambda x: x if x[0].getheader("Content-Type") == "image/webp" else None)(self.raw("GET", u + "?w=600")))
+        self.assertTrue(len(d) < len(b) / 3 and d[:4] == b"RIFF" and "max-age" in r.getheader("Cache-Control"))
+        self.raw("GET", u + "?w=630")
+        time.sleep(0.2)
+        self.assertEqual(len(os.listdir(self.d("data", "small"))), 1)      # 비슷한 폭은 같은 것을 쓴다
+        self.assertEqual(self.raw("GET", u)[1], b)
+        self.assertEqual(self.raw("GET", u + "?w=big")[1], b)
+        s = json.loads(self.raw("POST", "/api/files", b"not a picture", {"X-Name": "b.png"})[1])["url"]
+        self.raw("GET", s + "?w=600")
+        self.until(lambda: "max-age" in self.raw("GET", s + "?w=600")[0].getheader("Cache-Control"))
+        self.assertEqual(self.raw("GET", s + "?w=600")[1], b"not a picture")
+
+    def test_face_and_rooms(self):
+        """얼굴 크기 칸, 그리고 따로 지은 방이 약속대로 붙는지."""
+        self.assertEqual(self.call("GET", "/api/look")["face"], "small")
+        self.call("PUT", "/api/look", {"face": "hide"})
+        self.call("PUT", "/api/look", {"face": "아무거나"})
+        self.assertEqual(self.call("GET", "/api/look")["face"], "hide")
+        self.app.rooms["시험"] = {"routes": {"room1": lambda web, how, rest, q, b: web.play("<p>움직임</p>") if rest == ["play"] else {"how": how, "b": b, "q": q}}}
+        try:
+            self.assertEqual(self.call("POST", "/api/room1/x?a=1", {"c": 2}), {"how": "POST", "b": {"c": 2}, "q": {"a": "1"}})
+            r, d = self.raw("GET", "/api/room1/play")
+            csp = r.getheader("Content-Security-Policy")
+            self.assertTrue("frame-ancestors 'self'" in csp and "connect-src 'none'" in csp and "http" not in csp and d.decode() == "<p>움직임</p>")
+        finally:
+            del self.app.rooms["시험"]
+        self.assertEqual(self.raw("GET", "/api/room1/x")[0].status, 404)
+
+    def test_static_fast(self):
+        import gzip
+        with open(os.path.join(conf.HOUSE, "static", "app.js"), "rb") as f:
+            b = f.read()
+        r, d = self.raw("GET", "/static/app.js", head={"Accept-Encoding": "gzip"})
+        self.assertTrue(r.getheader("Content-Encoding") == "gzip" and gzip.decompress(d) == b and len(d) < len(b) * 0.6)
+        self.assertEqual(self.raw("GET", "/static/app.js", head={"Accept-Encoding": "gzip", "If-None-Match": r.getheader("ETag")})[0].status, 304)
+        self.assertEqual(self.raw("GET", "/static/app.js")[1], b)
+        import app
+        for n, long in (("photos/lobby.3f9ac21b.avif", True), ("a-52b6fdf0.webp", True), ("app.js", False), ("cat-20261229.png", False)):
+            self.assertEqual(bool(app.PRINT.search(n)), long, n)
+        self.assertEqual((app.hd.mime("a.avif"), app.hd.mime("a.webp")), ("image/avif", "image/webp"))
 
     def test_scripts(self):
         """윈도우 스크립트: 한글이 깨지지 않게 BOM, 설정 파일의 채울 칸이 그대로 있나."""

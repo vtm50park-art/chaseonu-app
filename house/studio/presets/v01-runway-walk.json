@@ -1,0 +1,64 @@
+{
+ "v": 1,
+ "id": "v01-runway-walk",
+ "name": "RUNWAY WALK",
+ "say": "런웨이 워킹",
+ "kind": "person",
+ "quality": "standard",
+ "still": "03-highend-runway",
+ "look": "A fashion model on a long dark runway, whole outfit and shoes in frame",
+ "motion": "runway",
+ "camera": "follow",
+ "seconds": 5,
+ "shot": {
+  "ratio": "9:16"
+ },
+ "cuts": [],
+ "join": "last",
+ "tune": {
+  "wan22": {
+   "shift": 6.0,
+   "cfg": 3.5
+  },
+  "wan21": {
+   "cfg": 5.0
+  },
+  "hunyuan": {
+   "shift": 8.0
+  },
+  "ltxav": {
+   "cfg": 3.2
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "standard",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 1.5,
+   "mix": 0.55
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.6,
+   "color": 0.5
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 1.02,
+   "saturation": 0.96,
+   "bloom": 0.04,
+   "grain": 0.12,
+   "grain_size": 1.4
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

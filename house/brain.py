@@ -4,7 +4,7 @@
 빠르기: 두뇌에 보내는 앞부분(성격 · 도구 목록 · 지난 말)은 늘 같은 차례와 글자다. 바뀌는 것(때 · 관련해 배운 것)은 말씀 뒤에 붙이고 그대로 적어 둔다.
 올라마가 앞부분을 다시 읽지 않아 첫 글자가 빨리 나온다. 두뇌를 따로 부르는 일은 켤 때 앞부분을 미리 읽히는 것 하나뿐이고, 말씀이 오면 바로 비킨다.
 
-답은 나오는 대로 그대로 내보낸다. 생성을 끊는 것은 셋뿐: 주인의 「멈춤」, 연결 끊김, 똑같은 토막이 12번 넘게 이어질 때(그 생성만).
+답은 나오는 대로 그대로 내보낸다. 생성을 끊는 것은 셋뿐: 본부장님의 「멈춤」, 연결 끊김, 똑같은 토막이 12번 넘게 이어질 때(그 생성만).
 """
 from __future__ import annotations
 
@@ -364,12 +364,15 @@ class Brain:
                 ui.say("text", "\n\n")
             ui.say(kind, t)
 
+        def save():      # 그림은 저장하지 않는다(파일로 남아 있다)
+            ui.save([{k: v for k, v in m.items() if k != "images"} for m in steps])
+
         def talk(t):      # 이어 쓴 글은 바로 앞 글에 붙인다
             if steps and steps[-1]["role"] == "assistant" and not steps[-1].get("tool_calls"):
                 steps[-1] = {"role": "assistant", "content": steps[-1]["content"] + t}
             else:
                 steps.append({"role": "assistant", "content": t})
-            ui.save(steps)
+            save()
         try:
             while not stop.is_set():
                 model, ctx = self.slots.now()["brain"], int(self.cfg["num_ctx"])
@@ -419,13 +422,18 @@ class Brain:
                 empty = broke = 0
                 steps.append({"role": "assistant", "content": got["text"], "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]})
                 gap = gap or bool(got["text"].strip())
-                ui.save(steps)
+                save()
                 res = list(pool.map(lambda c: self._call(c, specs, turn, ui), calls))
                 steps += [{"role": "tool", "tool_name": c["name"], "content": r["text"]} for c, r in zip(calls, res)]
-                ui.save(steps)
+                see = [b for r in res for b in map(photo, r.get("see") or []) if b][:4]
+                if see:      # 도구가 보여 주는 그림(크롬 화면). 최근 것만 그림으로 들고 있는다
+                    for m in [m for m in steps if m.get("images")][:-2]:
+                        m.pop("images")
+                    steps += self._eyes(model, [{"role": "user", "content": "[화면 그림]", "images": see}])
+                save()
         finally:
             pool.shutdown(wait=False)
-        return steps
+        return [{k: v for k, v in m.items() if k != "images"} for m in steps]
 
     def _call(self, c, specs, turn, ui) -> dict:
         n, args = c["name"], c["arguments"]
@@ -445,7 +453,7 @@ class Brain:
         fs = r.get("files") or []
         turn["images"] += [f["path"] for f in fs if f.get("path") and f.get("kind") == "image"]
         extra = "\n[파일] " + ", ".join(f["path"] or f["url"] for f in fs[:12]) if fs else ""
-        return {"text": ("" if r["ok"] else "[안 됨] ") + clip(r["text"], 16000) + extra}
+        return {"text": ("" if r["ok"] else "[안 됨] ") + clip(r["text"], 16000) + extra, "see": r.get("see")}
 
 
 # -------------------------------------------------------------------- 저장된 글 → 두뇌에게

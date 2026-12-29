@@ -108,14 +108,14 @@ class Hands:
         t0 = time.time()
         try:
             args = args if isinstance(args, dict) else {}
-            if spec["group"] == "home":
-                r = self.home[spec["name"]]["run"](args, turn)
+            if spec.get("home"):
+                r = self.home[spec["name"]]["run"](args, dict(turn, tell=tell))
                 r = r if isinstance(r, dict) else {"text": str(r)}
                 out = dict({"ok": True, "summary": "", "media": []}, **r)
             else:
                 out = self._mcp(spec, {k: v for k, v in args.items() if not str(k).startswith("_")}, turn, tell)
         except Stopped:
-            out = {"ok": False, "text": "주인이 멈췄습니다.", "summary": "멈춤", "media": []}
+            out = {"ok": False, "text": conf.me("본부장님이 멈췄습니다."), "summary": "멈춤", "media": []}
         except Gone:
             out = {"ok": False, "text": "도구가 도는 중에 꺼졌습니다. 다음에 부르면 다시 켜집니다. 방금 일이 됐는지는 확인해야 압니다.", "summary": "도구가 꺼짐", "media": []}
         except Exception as e:  # noqa
@@ -136,8 +136,8 @@ class Hands:
             what = re.sub(r"\s+", " ", str(args.get("prompt") or args.get("text") or args.get("script") or ""))[:300]
             line = f"{name}" + (f" · {args.get('model')}" if args.get("model") else "") + (f" · {what}" if what else "")
             if not self.cards.ask(turn["cid"], self.box.labels.get(g, g), self.mask(line), credit.estimate(self.cfg, srv, g, name, args), stop):
-                return {"ok": False, "text": "주인이 이 크레딧은 쓰지 말자고 했다. 다른 길로 한다.", "summary": "안 함", "media": []}
-        fn = getattr(self, "_do_" + name, None) if g in ("comfy_image", "comfy_video", "comfy_hands", "model_hands", "pc_hands", "browser_hands", "memory_shelf") else None
+                return {"ok": False, "text": conf.me("본부장님이 이 크레딧은 쓰지 말자고 하셨다. 다른 길로 한다."), "summary": "안 함", "media": []}
+        fn = getattr(self, "_do_" + name, None) if g in ("comfy_image", "comfy_video", "comfy_hands", "model_hands", "pc_hands", "memory_shelf") else None
         if fn:
             res = fn(srv, args, turn, say)
         elif spec.get("two"):
@@ -173,23 +173,7 @@ class Hands:
             return kids.SAY
         if name == "pc_run" and self.models and self.models.child_cmd(str(args.get("command") or ""), args.get("cwd")):
             return kids.SAY_MODEL
-        if name in ("browser_open", "browser_click", "browser_download"):
-            return self._kids_page(name, args)
         return ""
-
-    def _kids_page(self, name, args) -> str:
-        """크롬으로 모델 파일을 받는 길 — 옛 앱의 child_block 과 같은 규칙."""
-        url, names, page = str(args.get("url") or ""), [], ""
-        if name != "browser_open":
-            if name == "browser_click" and not getattr(self, "near_models", False):
-                return ""
-            try:
-                sc = self.box.servers["browser_hands"].call("_peek", dict(args, fn=name, _free=True)).get("structuredContent") or {}
-            except Exception:  # noqa — 못 물어봤으면 누르는 쪽의 거르개가 다시 본다
-                return ""
-            f = sc.get("facts") or {}
-            url, names, page = str(f.get("href") or ""), [*(f.get("labels") or []), sc.get("title")], str(sc.get("url") or "")
-        return self.child_block(url, names, page)
 
     def child_block(self, url, names=(), page="") -> str:
         u = urllib.parse.unquote(str(url or ""))
@@ -429,30 +413,16 @@ class Hands:
     def _do_memory_find(self, srv, a, turn, say):
         return srv.call("memory_find", dict(a, here=turn["cid"], before=turn.get("mid")), turn["stop"], say)
 
-    def __getattr__(self, name):
-        if name.startswith("_do_browser_"):      # 크롬 손: 「확인 카드 없음」 으로 부른다(그 도구의 _free)
-            fn = name[4:]
-
-            def go(srv, a, turn, say):
-                r = srv.call(fn, dict(a, _free=True), turn["stop"], say)
-                sc = r.get("structuredContent") or {}
-                self.near_models = bool(re.search(r"(?i)civitai\.|huggingface\.co", str(sc.get("url") or "")))
-                return r
-            return go
-        raise AttributeError(name)
-
     # ---------------------------------------------------------------- 결과의 그림·영상·소리
     def _media(self, g, name, text, sc, t0) -> list:
         t, paths, out = self.cfg["tools"], [], []
-        for d, key in ((t["images_dir"], "images"), (t["videos_dir"], "videos"), (self.cfg["connectors"]["elevenlabs"]["audio_dir"], "files"), (t["browser_download_dir"], "files")):
+        for d, key in ((t["images_dir"], "images"), (t["videos_dir"], "videos"), (self.cfg["connectors"]["elevenlabs"]["audio_dir"], "files")):
             for x in sc.get(key) or [] if isinstance(sc.get(key), list) else []:
                 n = x.get("name") if isinstance(x, dict) else x
                 if isinstance(n, str) and n:
                     paths.append(os.path.join(d, os.path.basename(n)))
         if sc.get("output_name"):
             paths.append(os.path.join(str(sc.get("output_dir") or self.cfg["media_edit"]["out_dir"]), os.path.basename(str(sc["output_name"]))))
-        if isinstance(sc.get("shot"), str) and sc["shot"]:
-            paths.append(os.path.join(t["browser_shots_dir"], os.path.basename(sc["shot"])))
         if isinstance(sc.get("path"), str):
             paths.append(sc["path"])
         if g in ("pc_hands", "my_tools", "google") or g in (x.get("id") for x in self.cfg.get("mcp_servers") or []):      # 이번에 새로 생긴 파일만
@@ -489,7 +459,7 @@ class Hands:
 
 
 def mime(path) -> str:
-    return {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2", ".json": "application/json", ".md": "text/plain; charset=utf-8"}.get(
+    return {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".avif": "image/avif", ".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".webm": "video/webm", ".woff2": "font/woff2", ".json": "application/json", ".md": "text/plain; charset=utf-8"}.get(
         os.path.splitext(path)[1].lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
 
 

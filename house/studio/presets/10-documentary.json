@@ -1,0 +1,88 @@
+{
+ "v": 1,
+ "id": "10-documentary",
+ "name": "DOCUMENTARY REALISM",
+ "say": "현장감 있는 다큐멘터리 실사 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A documentary photograph by a working photojournalist, available light only, decisive moment, imperfect horizon, story in the frame edges",
+  "near": "weathered honest skin, tired eyes, dust and sweat, nothing arranged",
+  "far": "people doing something, hands at work, the place telling as much as the person"
+ },
+ "tags": "documentary photography, photojournalism, available light, candid moment, gritty texture, environmental portrait, 35mm film look",
+ "avoid": "posed, glamour, studio light, beauty retouch, symmetrical composition",
+ "shot": {
+  "framing": "knee",
+  "facing": "side",
+  "angle": "eye",
+  "lens": "35",
+  "light": "natural",
+  "ratio": "3:2"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.0,
+   "sampler": "deis"
+  },
+  "Flux 2 Dev": {
+   "guidance": 2.6
+  },
+  "SDXL 계열": {
+   "cfg": 4.0,
+   "sampler": "dpmpp_sde",
+   "scheduler": "karras"
+  },
+  "SD 1.5": {
+   "cfg": 5.0
+  },
+  "Qwen-Image": {
+   "cfg": 2.6
+  },
+  "Chroma": {
+   "cfg": 2.8
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "master",
+   "scale": 1.4,
+   "denoise": 0.28
+  },
+  "face": {
+   "on": "master",
+   "denoise": 0.22,
+   "pad": 0.7,
+   "most": 3
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.36,
+   "pad": 0.6,
+   "most": 3
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 1.8,
+   "mix": 0.4
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.25,
+   "contrast": 1.04,
+   "saturation": 0.82,
+   "warmth": 0.05,
+   "bloom": 0.0,
+   "grain": 0.34,
+   "grain_size": 1.9
+  }
+ },
+ "lora_kinds": [
+  [
+   "style",
+   0.6
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

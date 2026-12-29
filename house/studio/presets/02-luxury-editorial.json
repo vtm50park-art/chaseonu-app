@@ -1,0 +1,94 @@
+{
+ "v": 1,
+ "id": "02-luxury-editorial",
+ "name": "LUXURY FASHION EDITORIAL",
+ "say": "명품 패션 매거진 화보",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A luxury magazine editorial photograph, medium-format camera, restrained palette, strong graphic composition with generous empty space, art-directed set",
+  "near": "skin kept matte and real with pores showing through thin makeup, sculpted light on cheekbones, crisp lashes, hair styled but with single strands free",
+  "far": "matte real skin, sculptural silhouette, visible weave and seam lines, heavy fabric falling with true weight"
+ },
+ "tags": "luxury fashion editorial, high-end magazine style, medium format, matte skin, sculptural pose, visible fabric weave, restrained palette, negative space",
+ "avoid": "cheap fabric, wrinkled backdrop, busy background, smile for camera",
+ "shot": {
+  "framing": "knee",
+  "facing": "45",
+  "angle": "low",
+  "lens": "50",
+  "light": "studio",
+  "ratio": "4:5"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.8
+  },
+  "Flux 2 Dev": {
+   "guidance": 3.4
+  },
+  "SDXL 계열": {
+   "cfg": 5.0,
+   "sampler": "dpmpp_3m_sde",
+   "scheduler": "exponential",
+   "steps_x": 1.15
+  },
+  "SD 1.5": {
+   "cfg": 6.0
+  },
+  "Qwen-Image": {
+   "cfg": 3.4
+  },
+  "SD 3": {
+   "cfg": 4.5
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.45,
+   "denoise": 0.3
+  },
+  "face": {
+   "on": "standard",
+   "denoise": 0.24,
+   "pad": 0.5,
+   "most": 2
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.36,
+   "pad": 0.45,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.4,
+   "mix": 0.6
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.12,
+   "contrast": 1.03,
+   "saturation": 0.88,
+   "warmth": -0.06,
+   "bloom": 0.02,
+   "grain": 0.12,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "style",
+   0.5
+  ],
+  [
+   "cloth",
+   0.6
+  ]
+ ],
+ "pose": {
+  "strength": 0.45
+ },
+ "for": "image"
+}

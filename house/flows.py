@@ -58,7 +58,8 @@ def parts_of(e) -> list:
         return []
     return {"Flux 1": ["clip_l", "t5", "ae"], "Chroma": ["t5", "ae"], "Z-Image": ["qwen4b", "ae"], "Qwen-Image": ["qwenvl", "qwenvae"], "Flux 2 Dev": ["mistral", "flux2vae"], "Flux 2": ["mistral", "flux2vae"],
             "Flux 2 Klein": ["qwen8b" if sub == "9b" else "qwen4b", "flux2vae"], "Lumina 2": ["gemma2b", "ae"], "Wan": ["umt5", "wan22vae" if sub == "5b" else "wanvae"], "Hunyuan 영상": ["clip_l", "llava", "hyvae"],
-            "HiDream": ["clip_l_hi", "clip_g_hi", "t5", "llama8b", "ae"], "Anima": ["qwen06", "qwenvae"], "Mochi": ["t5", "mochivae"], "SDXL 계열": ["clip_l", "clip_g", "sdxlvae"], "SD 1.5": ["clip_l", "sdvae"]}.get(f, [])
+            "HiDream": ["clip_l_hi", "clip_g_hi", "t5", "llama8b", "ae"], "Anima": ["qwen06", "qwenvae"], "Mochi": ["t5", "mochivae"], "SDXL 계열": ["clip_l", "clip_g", "sdxlvae"], "SD 1.5": ["clip_l", "sdvae"],
+            "PixArt": ["t5", "sdvae" if sub == "alpha" else "sdxlvae"]}.get(f, [])
 
 
 def part_name(key, have) -> str:
@@ -85,7 +86,7 @@ def _n(ref, i):
 
 
 def ready(e) -> bool:
-    return e["family"] in ("SD 1.5", "SD 2", "SDXL 계열", "SD 3", "Flux 1", "Flux 2 Dev", "Flux 2", "Flux 2 Klein", "Qwen-Image", "Z-Image", "Chroma", "Lumina 2", "HiDream", "AuraFlow", "Anima",
+    return e["family"] in ("SD 1.5", "SD 2", "SDXL 계열", "SD 3", "Flux 1", "Flux 2 Dev", "Flux 2", "Flux 2 Klein", "Qwen-Image", "Z-Image", "Chroma", "Lumina 2", "HiDream", "AuraFlow", "Anima", "PixArt",
                            "Wan", "LTX", "Hunyuan 영상", "Mochi") and not (e["family"] == "LTX" and e.get("sub") == "av")
 
 
@@ -154,6 +155,9 @@ def build(e, have, mate="") -> dict:
     if f == "Anima":
         clip, vae = one("qwen06", "stable_diffusion"), v("qwenvae")
         return picture(sample(m, text(P), text(G), w.add("EmptyLatentImage", **size), 30, 4, "er_sde", "simple"))
+    if f == "PixArt":
+        clip, vae = one("t5", "pixart"), v("sdvae" if sub == "alpha" else "sdxlvae")
+        return picture(sample(m, text(P), text(G), w.add("EmptyLatentImage", **size), 20, 4.5, "dpmpp_2m", "karras"))
     if f == "Mochi":
         clip, vae = one("t5", "mochi"), v("mochivae")
         return movie(sample(m, text(P), text(G), w.add("EmptyMochiLatentVideo", width=848, height=480, length=37, batch_size=1), 30, 4.5), 24, True)

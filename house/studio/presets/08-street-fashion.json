@@ -1,0 +1,91 @@
+{
+ "v": 1,
+ "id": "08-street-fashion",
+ "name": "STREET FASHION",
+ "say": "자연광 기반 스트리트 패션 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A street style photograph on a city pavement, available daylight, caught between two steps, real shop fronts and asphalt texture",
+  "near": "sunlit real skin with small shadows from the hair, wind in loose strands",
+  "far": "whole outfit readable from collar to shoes, denim, knit and leather each reflecting light differently, passers-by soft in the distance"
+ },
+ "tags": "street style photography, full outfit, daylight, city street, candid walking, fabric texture, asphalt, shop fronts, natural color",
+ "avoid": "studio backdrop, runway, night, mannequin pose, cropped feet",
+ "shot": {
+  "framing": "full",
+  "facing": "45",
+  "angle": "eye",
+  "lens": "50",
+  "light": "natural",
+  "ratio": "2:3"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.4
+  },
+  "Flux 2 Dev": {
+   "guidance": 3.0
+  },
+  "SDXL 계열": {
+   "cfg": 4.6,
+   "sampler": "dpmpp_2m_sde",
+   "scheduler": "karras"
+  },
+  "SD 1.5": {
+   "cfg": 6.0
+  },
+  "Qwen-Image": {
+   "cfg": 3.0
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.4,
+   "denoise": 0.3
+  },
+  "face": {
+   "on": "standard",
+   "denoise": 0.32,
+   "pad": 0.8,
+   "most": 2
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.38,
+   "pad": 0.7,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.55
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.15,
+   "contrast": 1.0,
+   "saturation": 0.96,
+   "warmth": 0.06,
+   "bloom": 0.02,
+   "grain": 0.15,
+   "grain_size": 1.2
+  }
+ },
+ "lora_kinds": [
+  [
+   "style",
+   0.5
+  ],
+  [
+   "cloth",
+   0.5
+  ]
+ ],
+ "pose": {
+  "strength": 0.55,
+  "walk": true
+ },
+ "for": "image"
+}

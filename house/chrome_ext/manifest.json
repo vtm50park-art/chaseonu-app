@@ -1,0 +1,26 @@
+{
+ "manifest_version": 3,
+ "name": "차선우 크롬 손",
+ "version": "1.0.0",
+ "description": "차선우가 연 탭만 이 컴퓨터 안의 차선우와 잇습니다. 다른 탭은 보지 않습니다.",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApEAPMm/CIccLgSpm8bFz4J3TReUmuDGJyIVwx4Z/8nTtqsXC54cpbEb2Mj/pML7Wl2P2G7afCknhn8x3npL0GqPe9fvfhlvZ6bHslMZqVIeIJesD+WmHE4jAKe1/locCJx8UJ2cT8Uzw0GbrU8MMF5synLDCw5+gLQNI9vIDRq4/swWpz2PzdtnO9vu2n0gavBlSbewgiIy9w+yiGrLJMZP6g7N0hOh7f9UmisbgnVNIquOopeEIb5A8QYod+HL6Q+nck5OLUgGDoUsGQhLrtJOyijCP1zKuzLR87n+yx2K+OQZmDTuwfnlUDMmk7lOig8ZB4r42Ayw219gyHBRbeQIDAQAB",
+ "minimum_chrome_version": "125",
+ "incognito": "not_allowed",
+ "permissions": [
+  "debugger",
+  "tabs",
+  "webNavigation",
+  "downloads",
+  "storage",
+  "alarms"
+ ],
+ "host_permissions": [
+  "http://127.0.0.1/*"
+ ],
+ "background": {
+  "service_worker": "bg.js"
+ },
+ "action": {
+  "default_title": "차선우 크롬 손"
+ }
+}

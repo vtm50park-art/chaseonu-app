@@ -1,0 +1,65 @@
+{
+ "v": 1,
+ "id": "v04-face",
+ "name": "PORTRAIT CLOSE-UP",
+ "say": "인물 클로즈업",
+ "kind": "person",
+ "quality": "standard",
+ "still": "06-k-beauty",
+ "look": "Close-up of an adult model, clean pale background, soft light",
+ "motion": "beauty",
+ "camera": "still",
+ "seconds": 4,
+ "shot": {
+  "ratio": "4:5"
+ },
+ "cuts": [],
+ "join": "last",
+ "tune": {
+  "wan22": {
+   "shift": 4.0,
+   "cfg": 2.8,
+   "steps_x": 1.2
+  },
+  "wan21": {
+   "cfg": 4.2
+  },
+  "hunyuan": {
+   "shift": 6.0
+  },
+  "ltxav": {
+   "cfg": 2.6
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "standard",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.3
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.4,
+   "color": 0.6
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 0.98,
+   "saturation": 0.97,
+   "bloom": 0.03,
+   "grain": 0.1,
+   "grain_size": 1.2
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

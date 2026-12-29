@@ -1,0 +1,91 @@
+{
+ "v": 1,
+ "id": "03-highend-runway",
+ "name": "HIGH-END RUNWAY",
+ "say": "전신 중심의 하이엔드 런웨이 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A photographer's-pit picture of a runway show, one model walking alone, dark audience out of focus on both sides, long clean runway",
+  "near": "focused neutral expression, real skin under hard show lights",
+  "far": "small natural face in proportion to a tall eight-heads figure, garment moving mid-stride with real inertia, polished floor reflecting the shoes"
+ },
+ "tags": "runway show photography, fashion model walking, full outfit visible, shoes visible, dark blurred audience, polished runway, garment in motion",
+ "avoid": "cropped feet, cropped head, close-up, extra legs, crossed deformed legs, short legs, big head",
+ "shot": {
+  "framing": "full",
+  "facing": "front",
+  "angle": "low",
+  "lens": "135",
+  "light": "studio",
+  "ratio": "9:16"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 3.0
+  },
+  "Flux 2 Dev": {
+   "guidance": 3.6
+  },
+  "SDXL 계열": {
+   "cfg": 5.5,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras"
+  },
+  "SD 1.5": {
+   "cfg": 6.5
+  },
+  "Qwen-Image": {
+   "cfg": 3.6
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.5,
+   "denoise": 0.32
+  },
+  "face": {
+   "on": "standard",
+   "denoise": 0.34,
+   "pad": 0.8,
+   "most": 3
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.4,
+   "pad": 0.7,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.6
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.1,
+   "contrast": 1.02,
+   "saturation": 0.95,
+   "warmth": 0.0,
+   "bloom": 0.05,
+   "grain": 0.14,
+   "grain_size": 1.1
+  }
+ },
+ "lora_kinds": [
+  [
+   "pose",
+   0.5
+  ],
+  [
+   "cloth",
+   0.6
+  ]
+ ],
+ "pose": {
+  "strength": 0.7,
+  "walk": true
+ },
+ "for": "image"
+}

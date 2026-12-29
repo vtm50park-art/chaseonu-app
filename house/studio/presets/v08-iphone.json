@@ -1,0 +1,61 @@
+{
+ "v": 1,
+ "id": "v08-iphone",
+ "name": "IPHONE CLIP",
+ "say": "아이폰 일상 영상",
+ "kind": "person",
+ "quality": "standard",
+ "still": "04-iphone-snap",
+ "look": "An ordinary moment filmed on a phone, indoor daylight",
+ "motion": "daily",
+ "camera": "hand",
+ "seconds": 4,
+ "shot": {
+  "ratio": "9:16"
+ },
+ "cuts": [],
+ "join": "last",
+ "tune": {
+  "wan22": {
+   "shift": 4.5,
+   "cfg": 2.8
+  },
+  "wan21": {
+   "cfg": 4.5
+  },
+  "ltxav": {
+   "cfg": 2.6
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "standard",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 1.5,
+   "mix": 0.25
+  },
+  "steady": {
+   "on": "never",
+   "strength": 0,
+   "color": 0
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 1.0,
+   "saturation": 1.0,
+   "bloom": 0.0,
+   "grain": 0.05,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

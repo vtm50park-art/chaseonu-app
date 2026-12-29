@@ -8,10 +8,12 @@ from __future__ import annotations
 import argparse
 import base64
 import collections
+import gzip
 import hashlib
 import hmac
 import html
 import http.client
+import importlib
 import io
 import json
 import os
@@ -28,6 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import brain as br  # noqa: E402
+import chrome  # noqa: E402
+import chrome_hand  # noqa: E402
 import conf  # noqa: E402
 import credit  # noqa: E402
 import engine as en  # noqa: E402
@@ -37,11 +41,18 @@ import kids  # noqa: E402
 import learn as ln  # noqa: E402
 import look as lk  # noqa: E402
 import slots as sl  # noqa: E402
+import small  # noqa: E402
 import store  # noqa: E402
 import store_models as sm  # noqa: E402
 import toolbox  # noqa: E402
 
 STATIC = os.path.join(conf.HOUSE, "static")
+PRINT = re.compile(r"[._-](?=[0-9a-f]*[a-f])[0-9a-f]{8,}\.\w+$")      # 이름에 지문이 든 파일: 속이 바뀌면 이름도 바뀐다
+ZIP = re.compile(r"text/|application/(json|manifest)|image/svg")
+_packed: dict = {}
+# 움직이는 글자 미리보기처럼 우리 화면 안 네모(iframe)에서 열리는 쪽: 우리 화면만 담을 수 있고, 바깥 주소는 하나도 부르지 못한다
+PLAY = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+MORE = ("studio", "bench", "desk")      # 따로 지은 방들. 저마다 wire.py 의 attach(app) 로 붙는다(CONTRACT.md 「방 붙이기」)
 HELLO = ("name", "call_me", "tone", "traits", "about")
 CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
@@ -133,13 +144,18 @@ class App:
         self.look = lk.Look(db, every, self._inside)
         self.learn = ln.Learn(db, every, self.log)
         self.shop = sm.Store(cfg, db, self.eng, self.slots, every, self.log, self.mask)
+        self.chrome = chrome.Chrome(cfg, self.log, lambda: every("chrome", self.chrome.public()))
+        self.cards = credit.Cards(db, self.bus.emit)
+        self.browser = chrome_hand.Hand(cfg, self.chrome, self.cards, self.files, self.bus.emit, self.log, lambda *a: self.hands.child_block(*a))
+        self.rooms = self._rooms()
         self.home = home.tools(self)
         self.box = self.eng.box = toolbox.Toolbox(cfg, db, self.log, self.home)
-        self.cards = credit.Cards(db, self.bus.emit)
+        self.small = small.Small(os.path.join(cfg["data_dir"], "small"), cfg.get("media_edit", {}).get("ffmpeg"), self.log)
         self.hands = hd.Hands(cfg, db, self.box, self.eng, self.slots, self.shop, self.cards, self.files, self.log, self.mask, self.home)
         self.brain = br.Brain(cfg, self.eng, self.box, self.hands, self.slots, self.log, self.mask)
         self.slots.on_change = self._changed
         self.flows = None
+        self._call()
 
     def start(self):
         self.box.warm()
@@ -164,7 +180,12 @@ class App:
         for t in list(self.live.values()):
             t["stop"].set()
         self.brain.warming.set()
+        for r in self.rooms.values():
+            if r.get("close"):
+                r["close"]()
         self.shop.close()
+        self.chrome.close()
+        self.small.close()
         self.bus.close()
         self.box.close()
         self.eng.close()
@@ -173,7 +194,7 @@ class App:
     # ---------------------------------------------------------------- 나: 이름 · 말투 · 성격
     def hello(self) -> dict:
         v = self.db.getj("hello", {}) or {}
-        return dict({k: str(v.get(k) or "") for k in HELLO}, name=self.look.now()["name"], done=bool(v.get("done")))
+        return dict({k: str(v.get(k) or conf.WHO.get(k) or "") for k in HELLO}, name=self.look.now()["name"] or conf.WHO["name"], done=bool(v.get("done")))
 
     def set_hello(self, new) -> dict:
         v = dict(self.hello(), **{k: str(new[k] or "").strip()[:4000] for k in HELLO if k in new})
@@ -185,10 +206,35 @@ class App:
             v["done"] = True
         self.db.setj("hello", v)
         if "name" in new:
-            self.look.put({"name": v["name"]})
+            self.look.put({"name": v["name"] or conf.WHO["name"]})
+        self._call()
         self.bus.emit("all", "hello", {"hello": self.hello()})
         self.warm()
         return self.hello()
+
+    def _call(self):
+        h = self.hello()
+        conf.call.update(name=h["name"], call_me=h["call_me"])
+
+    def _rooms(self) -> dict:
+        """따로 지은 방 붙이기. 하나가 안 켜져도 집은 그대로 열린다."""
+        out = {}
+        for n in MORE:
+            if os.path.isfile(os.path.join(conf.HOUSE, n, "wire.py")):
+                try:
+                    out[n] = importlib.import_module(n + ".wire").attach(self) or {}
+                except Exception as e:  # noqa
+                    self.log("room_off", id=n, err=type(e).__name__)
+        return out
+
+    def more_tools(self, add, obj):
+        chrome_hand.tools(self.browser, add, obj)
+        for n, r in self.rooms.items():
+            if r.get("tools"):
+                try:
+                    r["tools"](add, obj)
+                except Exception as e:  # noqa
+                    self.log("room_tools_off", id=n, err=type(e).__name__)
 
     def persona(self) -> str:
         v = self.db.get("persona")
@@ -198,12 +244,12 @@ class App:
         return v
 
     def system(self) -> str:
-        """두뇌에게 늘 먼저 주는 글. 바뀌는 것(때 등)은 넣지 않는다."""
+        """두뇌에게 늘 먼저 주는 글: 성격 글 그대로 → 바꾼 것 → 이 PC. 때처럼 바뀌는 것은 넣지 않는다."""
         h, t = self.hello(), self.cfg["tools"]
-        who = [f"네 이름은 {h['name']}." if h["name"] else "아직 네 이름이 없다. 주인이 지어 주면 self_set 으로 적는다.", h["call_me"] and f"주인을 「{h['call_me']}」 이라고 부른다.", h["tone"] and f"말투: {h['tone']}", h["traits"] and f"성격: {h['traits']}",
-               h["about"] and f"주인: {h['about']}"]
-        return "\n".join([x for x in who if x] + [self.persona(), f"이 PC 의 자리: 자료 {t['files_dir']} · 그림 {t['images_dir']} · 영상 {t['videos_dir']} · 작업 {t['pc_work_dir']}",
-                                                  "주인이 가르쳐 준 것은 learn_add 로 적는다. 말씀 끝 괄호 안의 때와 「기억」은 집이 붙여 준 것이다."])
+        who = [h["name"] != conf.WHO["name"] and f"지금 네 이름은 {h['name']}.", h["call_me"] != conf.WHO["call_me"] and f"본부장님을 「{h['call_me']}」 이라고 부른다.", h["tone"] and f"말투: {h['tone']}", h["traits"] and f"성격: {h['traits']}",
+               h["about"] and conf.me("본부장님 이야기: ") + h["about"]]
+        return "\n".join([self.persona(), ""] + [x for x in who if x] + [f"이 PC 의 자리: 자료 {t['files_dir']} · 그림 {t['images_dir']} · 영상 {t['videos_dir']} · 작업 {t['pc_work_dir']}",
+                                                  conf.me("본부장님이 가르쳐 주신 것은 learn_add 로 적는다. 말씀 끝 괄호 안의 때와 「기억」은 집이 붙여 준 것이다.")])
 
     def set_settings(self, new) -> None:
         if isinstance(new.get("persona"), str):
@@ -410,10 +456,10 @@ class App:
         return bool(tok and self.db.one("SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?", (hashlib.sha256(tok.encode()).hexdigest(), store.now())))
 
     def state(self, login) -> dict:
-        out = {"setup": self.has_password(), "login": login, "title": self.look.now()["name"] or "새 집"}
+        out = {"setup": self.has_password(), "login": login, "title": self.hello()["name"]}
         if login:
             name = self.slots.now()["brain"]
-            out.update(brain={"name": name, "ok": self.eng.ok(), "speed": self.db.getj("speed", None), "speeds": self.db.getj("speeds", {}) or {}}, tools=self.box.public(), hello=self.hello())
+            out.update(brain={"name": name, "ok": self.eng.ok(), "speed": self.db.getj("speed", None), "speeds": self.db.getj("speeds", {}) or {}}, tools=self.box.public(), hello=self.hello(), chrome=self.chrome.public(), human=[self.browser.public_ask(a) for a in list(self.browser.asks.values())])
         return out
 
 
@@ -529,7 +575,7 @@ class Web(BaseHTTPRequestHandler):
         if not login:
             raise Fail(401, "로그인하면 됩니다")
         if path.startswith("/media/"):
-            return self.media(path[7:])
+            return self.media(path[7:], q.get("w"))
         if path == "/api/logout":
             a.db.x("DELETE FROM sessions WHERE token_hash=?", (hashlib.sha256(self.token().encode()).hexdigest(),))
             return self.out({"ok": True}, more=[("Set-Cookie", "house=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")])
@@ -539,7 +585,8 @@ class Web(BaseHTTPRequestHandler):
             return self.events("all", q)
         p = path[5:].split("/")
         fn = getattr(self, "r_" + p[0], None)
-        o = fn(how, p[1:], q, self.body() if change else {}, at) if fn else None
+        more = None if fn else next((r["routes"][p[0]] for r in a.rooms.values() if p[0] in (r.get("routes") or {})), None)
+        o = fn(how, p[1:], q, self.body() if change else {}, at) if fn else more(self, how, p[1:], q, self.body() if change else {}) if more else None
         if o is None:
             raise Fail(404, "없는 자리입니다")
         if o is not True:
@@ -615,6 +662,24 @@ class Web(BaseHTTPRequestHandler):
             return {"ok": a.mine.drop(p[0])}
         return a.mine.list()
 
+    def r_human(self, how, p, q, b, at):
+        """사람인지 묻는 자리: 목록 · 그 자리의 그림 · 누르신 자리 전하기."""
+        h = self.app.browser
+        if not p:
+            return [h.public_ask(a) for a in list(h.asks.values())]
+        i = self._id(p)
+        if len(p) > 1 and p[1] == "shot":
+            d = h.ask_shot(i)
+            self._head(200, "image/jpeg", len(d), [("Cache-Control", "no-store")])
+            self.wfile.write(d)
+            return True
+        return {"ok": h.ask_do(i, b)} if how == "POST" else next((h.public_ask(a) for a in list(h.asks.values()) if a["id"] == i), None)
+
+    def r_chrome(self, how, p, q, b, at):
+        if how == "POST":      # 지금 이어 두기
+            self.app.chrome.ready()
+        return self.app.chrome.public()
+
     def r_connect(self, how, p, q, b, at):
         return self.app.connect(p[0], str(b.get("key") or "")) if how == "POST" and p else self.app.connected()
 
@@ -627,7 +692,7 @@ class Web(BaseHTTPRequestHandler):
         if w == "check":
             return s.check(q.get("site") or "", q.get("ref") or "", q.get("file") or "")
         if w == "thumb":
-            return self.thumb(q.get("url") or "")
+            return self.thumb(q.get("url") or "", q.get("w") or 640)
         if w == "get" and how == "POST":
             return s.get(b.get("site") or "", b.get("ref") or b.get("url") or "", b.get("file") or "", b.get("use") or False, b.get("kind") or "")
         if w == "jobs":
@@ -725,13 +790,34 @@ class Web(BaseHTTPRequestHandler):
             raise Fail(404, "없는 자리입니다")
         s = os.stat(p)
         tag = f'"{s.st_mtime_ns:x}-{s.st_size:x}"'
-        more = [("ETag", tag), ("Cache-Control", "public, max-age=31536000" if name.startswith("fonts/") and name.endswith(".woff2") else "no-cache"), ("Content-Security-Policy", CSP)]
-        if self.headers.get("If-None-Match") == tag:
-            return self._head(304, hd.mime(p), None, more)
+        long = name.startswith("fonts/") and name.endswith(".woff2") or PRINT.search(name)
         ctype = hd.mime(p)
-        self._send(p, ctype + ("; charset=utf-8" if ctype.startswith("text/") and "charset" not in ctype else ""), more)
+        zip_ = s.st_size > 1000 and ZIP.match(ctype) and "gzip" in (self.headers.get("Accept-Encoding") or "") and not self.headers.get("Range")
+        if zip_:
+            tag = tag[:-1] + '-z"'
+        more = [("ETag", tag), ("Cache-Control", "public, max-age=31536000, immutable" if long else "no-cache"), ("Content-Security-Policy", CSP), ("Vary", "Accept-Encoding")]
+        if self.headers.get("If-None-Match") == tag:
+            return self._head(304, ctype, None, more)
+        full = ctype + ("; charset=utf-8" if ctype.startswith("text/") and "charset" not in ctype else "")
+        if not zip_:
+            return self._send(p, full, more)
+        if _packed.get(p, ("",))[0] != tag:
+            with open(p, "rb") as f:
+                _packed[p] = (tag, gzip.compress(f.read(), 6, mtime=0))
+        b = _packed[p][1]
+        self._head(200, full, len(b), [("Content-Encoding", "gzip"), *more])
+        if self.command != "HEAD":
+            self.wfile.write(b)
 
-    def media(self, name):
+    def play(self, text) -> bool:
+        """우리 화면 안 네모에서 열리는 쪽 하나."""
+        b = text if isinstance(text, bytes) else str(text).encode()
+        self._head(200, "text/html; charset=utf-8", len(b), [("Cache-Control", "no-store"), ("Content-Security-Policy", PLAY)])
+        if self.command != "HEAD":
+            self.wfile.write(b)
+        return True
+
+    def media(self, name, w=None):
         f = self.app.files.get(name)
         if not f or not os.path.isfile(f["path"]):
             raise Fail(404, "없는 파일입니다")
@@ -740,6 +826,11 @@ class Web(BaseHTTPRequestHandler):
         more = [("Cache-Control", "private, max-age=86400"), ("Content-Security-Policy", "default-src 'none'; sandbox")]
         if not show:
             more.append(("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f["name"])))
+        if w and f["kind"] == "image" and show:
+            p, done = self.app.small.get(f["path"], w)
+            if not done:
+                more[0] = ("Cache-Control", "no-store")      # 지금은 원본. 다음에 부르면 줄인 것이 나간다
+            return self._send(p, hd.mime(p), more)
         self._send(f["path"], ctype if show else "application/octet-stream", more)
 
     def _send(self, p, ctype, more):
@@ -785,7 +876,7 @@ class Web(BaseHTTPRequestHandler):
         r = self.app.files.add(p, name)
         self.out({k: r[k] for k in ("id", "name", "kind", "url")})
 
-    def thumb(self, url):
+    def thumb(self, url, w=640):
         """창고의 예시 그림은 집을 거쳐 가져온다(화면이 바깥을 직접 부르지 않는다). 두 사이트의 그림만."""
         s, ok = self.app.shop, re.compile(r"(?i)(^|\.)(huggingface\.co|hf\.co|civitai\.com|civitai\.red|civitai\.green)$")
 
@@ -818,12 +909,14 @@ class Web(BaseHTTPRequestHandler):
             if not (b[:3] == b"\xff\xd8\xff" or b[:8] == b"\x89PNG\r\n\x1a\n" or b[:4] == b"RIFF" and b[8:12] == b"WEBP" or b[:4] == b"GIF8" or b[4:12] in (b"ftypavif", b"ftypavis")):
                 raise Fail(404, "없는 그림입니다")
             os.makedirs(d, exist_ok=True)
-            with open(p + ".tmp", "wb") as f:
+            t = p + "." + secrets.token_hex(4) + ".tmp"
+            with open(t, "wb") as f:
                 f.write(b)
-            os.replace(p + ".tmp", p)
+            os.replace(t, p)
+        p, done = self.app.small.get(p, w)
         with open(p, "rb") as f:
             h = f.read(12)
-        self._send(p, "image/png" if h[:4] == b"\x89PNG" else "image/jpeg" if h[:2] == b"\xff\xd8" else "image/webp" if h[:4] == b"RIFF" else "image/gif" if h[:4] == b"GIF8" else "image/avif", [("Cache-Control", "private, max-age=604800")])
+        self._send(p, "image/png" if h[:4] == b"\x89PNG" else "image/jpeg" if h[:2] == b"\xff\xd8" else "image/webp" if h[:4] == b"RIFF" else "image/gif" if h[:4] == b"GIF8" else "image/avif", [("Cache-Control", "private, max-age=604800" if done else "no-store")])
         return True
 
     def callback(self, k, q):
@@ -875,14 +968,16 @@ def check(cfg) -> int:
     step("도구 목록", tools)
     step("그림 엔진", lambda: (lambda why: (not why, why or f"응답함 · {cfg['tools']['comfy_url']}"))(app.eng.comfy(threading.Event(), lambda t: None)))
 
-    def chrome():
-        r = app.box.servers["browser_hands"].call("browser_open", {"url": "https://example.com", "_free": True})
-        return not r.get("isError"), re.sub(r"\s+", " ", toolbox.text_of(r))[:100]
-    step("크롬 이음", chrome)
+    def crome():
+        if not app.chrome.where()[1]:
+            return None, "처음 한 번 확장을 넣으면 이어집니다. 화면에서 「크롬 열어 줘」 → 열린 창에 적힌 세 줄"
+        app.chrome.ready()
+        return True, "확장이 이어져 있음"
+    step("크롬 이음", crome)
     app.close()
     for name, ok, say, sec in rows:
-        print(f"{'됨  ' if ok else '안 됨'} | {name} | {app.mask(say)} | {sec:.1f}초")
-    return 0 if all(r[1] for r in rows) else 1
+        print(f"{'됨  ' if ok else '할 일' if ok is None else '안 됨'} | {name} | {app.mask(say)} | {sec:.1f}초")
+    return 1 if any(r[1] is False for r in rows) else 0
 
 
 def main():

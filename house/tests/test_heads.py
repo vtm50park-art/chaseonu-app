@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""종류 가리기: 이름 없이 파일 머리만으로. 여기 머리는 공개된 코드(ComfyUI model_detection)의 칸 이름과 크기로 만든 것이다."""
+"""종류 가리기: 이름 없이 파일 머리만으로. CASES 는 공개된 코드(ComfyUI model_detection)를 보고 만든 머리, heads_real.json.gz 는 진짜 파일에서 온 머리다."""
+import gzip
+import json
 import os
 import tempfile
 import unittest
@@ -50,6 +52,16 @@ class Heads(unittest.TestCase):
             t = heads.look(p)
             with self.subTest(fam=fam, kind=kind, sub=sub):
                 self.assertEqual((t["kind"], t["folder"], t["family"], t["sub"], t["known"]), (kind, folder, fam, sub, True))
+
+    def test_real(self):
+        """진짜 모델 파일에서 앞부분만 읽어 온 머리(칸 이름과 크기만, 되풀이되는 층은 처음과 끝만). 이름은 주지 않는다."""
+        with gzip.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "heads_real.json.gz"), "rt", encoding="utf-8") as f:
+            rows = json.load(f)
+        self.assertGreater(len(rows), 58)
+        for r in rows:
+            t = heads.tell({k: v if k == "__metadata__" else {"shape": v} for k, v in r["head"].items()}, r["info"])
+            with self.subTest(r["from"]):
+                self.assertEqual([t[k] for k in ("kind", "folder", "family", "sub", "whole", "known")], r["want"])
 
     def test_gguf(self):
         h, i = heads.parse(gguf("qwen35moe", **{"qwen35moe.context_length": 9, "qwen35moe.expert_used_count": 8}))

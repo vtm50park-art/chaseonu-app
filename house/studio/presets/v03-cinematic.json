@@ -1,0 +1,76 @@
+{
+ "v": 1,
+ "id": "v03-cinematic",
+ "name": "CINEMATIC SCENE",
+ "say": "영화 같은 장면",
+ "kind": "person",
+ "quality": "standard",
+ "still": "05-cinematic-commercial",
+ "look": "A quiet film scene, single practical lamp, deep background",
+ "motion": "act",
+ "camera": "slider",
+ "seconds": 6,
+ "shot": {
+  "ratio": "21:9"
+ },
+ "cuts": [
+  {
+   "seconds": 5,
+   "motion": "act",
+   "camera": "slider"
+  },
+  {
+   "seconds": 5,
+   "motion": "act",
+   "camera": "in"
+  }
+ ],
+ "join": "last",
+ "tune": {
+  "wan22": {
+   "shift": 5.0,
+   "cfg": 3.0,
+   "steps_x": 1.2
+  },
+  "wan21": {
+   "cfg": 4.8
+  },
+  "hunyuan": {
+   "shift": 7.0
+  },
+  "ltxav": {
+   "cfg": 2.8
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "never",
+   "times": 1
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 1.8,
+   "mix": 0.4
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.6,
+   "color": 0.8
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 0.95,
+   "saturation": 0.88,
+   "bloom": 0.09,
+   "grain": 0.28,
+   "grain_size": 2.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

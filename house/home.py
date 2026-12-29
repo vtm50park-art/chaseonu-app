@@ -70,8 +70,8 @@ def tools(app) -> dict:
     shop, slots, look = app.shop, app.slots, app.look
     out = {}
 
-    def add(name, label, desc, schema, run):
-        out[name] = {"label": label, "desc": desc, "schema": schema, "run": run}
+    def add(name, label, desc, schema, run, group="home"):
+        out[name] = {"label": label, "desc": desc, "schema": schema, "run": run, "group": group}
 
     def search(a, turn):
         r = shop.search(a.get("site") or "all", a.get("query") or "", a.get("kind") or "", a.get("sort") or "", "")
@@ -91,7 +91,7 @@ def tools(app) -> dict:
         r = shop.get(a.get("site") or "", a.get("ref") or a.get("url") or "", a.get("file") or "", a.get("use", True), a.get("kind") or "")
         j, need = r["job"], r.get("need")
         if need:
-            return {"text": f"받기 전에 주인이 한 번 해 줄 일이 있다: {need['do']}. 주소: {need['url'] or '-'}. 마치면 저절로 받는다. 이 말을 그대로 전한다.", "summary": need["do"]}
+            return {"text": conf.me("받기 전에 본부장님이") + f" 한 번 해 주실 일이 있다: {need['do']}. 주소: {need['url'] or '-'}. 마치면 저절로 받는다. 이 말을 그대로 전한다.", "summary": need["do"]}
         return {"text": f"받기를 시작했다(받기 {j['id']}번 「{j['name']}」, {gb(j['total'])}). 뒤에서 돌고, 끝나면 " + ("저절로 끼워진다." if j["use"] else "창고에 놓인다.") + " 기다리지 말고 답해도 된다.", "summary": f"「{j['name']}」 받는 중"}
     add("store_get", "창고 받기", "모델 받기를 시작한다(뒤에서 돈다). ref 는 찾기의 ref 나 주소. file 을 비우면 이 PC 에 맞는 것. use=true 면 받은 뒤 바로 끼운다",
         _obj(["ref"], site=S, ref=S, file=S, use=B, kind=S), get)
@@ -142,7 +142,7 @@ def tools(app) -> dict:
             look.save(a["save"])
         return "꾸밈을 바꿨습니다. 지금: " + json.dumps({k: v[k] for k in v if k != "css" and v[k] not in ("", None)}, ensure_ascii=False)
     add("look_set", "방 꾸미기", "화면 꾸밈을 바꾼다. 바꿀 칸만 넣는다. theme: lobby 로비 day 한낮 drive 밤길 gallery 화랑 garden 온실 theatre 극장 drafting 설계실. bg.kind: scene image video color none. bg.url 은 그린 그림의 파일 이름이나 경로. save=이름으로 저장, wear=저장한 꾸밈, back=바로 전으로",
-        _obj(theme=S, accent=S, bg=_obj(kind=S, url=S, dim=N, blur=N), font=S, scale=N, density=S, radius=N, motion=B, name=S, avatar=S, greeting=S, layout=S, css=S, save=S, wear=S, back=B), look_set)
+        _obj(theme=S, accent=S, bg=_obj(kind=S, url=S, dim=N, blur=N), font=S, scale=N, density=S, radius=N, motion=B, name=S, avatar=S, face={"type": "string", "enum": ["small", "hide", "big"]}, greeting=S, layout=S, css=S, save=S, wear=S, back=B), look_set)
 
     def me(a, turn):
         done = []
@@ -159,13 +159,13 @@ def tools(app) -> dict:
         if done:
             return ", ".join(done) + " 바꿨습니다"
         return f"[나]\n{json.dumps(app.hello(), ensure_ascii=False)}\n\n[성격 글]\n{app.persona()}\n\n[도구 묶음]\n" + "\n".join(f"- {t['id']} {t['label']} {'켜짐' if t['on'] else '꺼짐'}" for t in app.box.public())
-    add("self_set", "나를 바꾸기", "내 이름(name)·주인을 부르는 말(call_me)·말투(tone)·성격(traits)·주인 이야기(about)·성격 글(persona)·도구 묶음(tools {id:true/false})을 보고 바꾼다. 비우면 보기",
+    add("self_set", "나를 바꾸기", "내 이름(name)·본부장님을 부르는 말(call_me)·말투(tone)·성격(traits)·본부장님 이야기(about)·성격 글(persona)·도구 묶음(tools {id:true/false})을 보고 바꾼다. 비우면 보기",
         _obj(name=S, call_me=S, tone=S, traits=S, about=S, persona=S, tools=O), me)
 
     def learn(a, turn):
         x = app.learn.add(a.get("text") or "", a.get("kind") or "remember", "self" if a.get("by_me") else "owner", a.get("folder") or "")
         return {"text": f"{x['id']}번으로 적어 두었습니다: {x['text'][:200]}" + (" (뒤에서 읽는 중)" if x["path"] else ""), "summary": x["text"][:80]}
-    add("learn_add", "배우기", "주인이 가르친 것을 오래 간직한다. kind: taste 취향 · way 일하는 법 · remember 기억할 것. 자료 폴더는 folder 에 경로. 시키지 않았는데 스스로 알게 된 것이면 by_me=true",
+    add("learn_add", "배우기", "본부장님이 가르쳐 주신 것을 오래 간직한다. kind: taste 취향 · way 일하는 법 · remember 기억할 것. 자료 폴더는 folder 에 경로. 시키지 않았는데 스스로 알게 된 것이면 by_me=true",
         _obj(text=S, kind={"type": "string", "enum": ["taste", "way", "remember"]}, folder=S, by_me=B), learn)
     add("learn_list", "배운 것 보기", "가르쳐 주신 것과 스스로 배운 것. word 로 찾기", _obj(word=S), lambda a, t: "\n".join(f"- {x['id']}번 [{x['label']}·{x['from']}] {x['text'][:200]}" + (f" ({x['path']} · {x['state']})" if x["path"] else "")
         for x in (app.learn.match(a["word"]) if a.get("word") else app.learn.list())[:60]) or "아직 배운 것이 없습니다")
@@ -180,7 +180,7 @@ def tools(app) -> dict:
 
     def connect(a, turn):
         r = app.connect(a.get("service") or "", "")
-        return {"text": f"주인이 이 주소를 눌러 로그인하면 이어진다. 주소를 그대로 전한다: {r['url']}" if r.get("url") else r["text"], "summary": "로그인 주소를 만들었습니다"}
+        return {"text": conf.me("본부장님이") + f" 이 주소를 눌러 로그인하면 이어진다. 주소를 그대로 전한다: {r['url']}" if r.get("url") else r["text"], "summary": "로그인 주소를 만들었습니다"}
     add("connect_service", "바깥 서비스 잇기", "클링·탑뷰·드롭샷·일레븐랩스·구글에 로그인할 주소를 만든다", _obj(["service"], service={"type": "string", "enum": ["kling", "topview", "dropshot", "elevenlabs", "google"]}), connect)
 
     def make(a, turn):
@@ -189,4 +189,5 @@ def tools(app) -> dict:
         return app.mine.put(a.get("name"), a.get("description"), a.get("code") or "", a.get("params"))
     add("tool_make", "도구 만들기", "내가 쓸 새 도구를 파이썬으로 만든다. code 에 def run(args): … return 글. params 는 {칸:{type,description}}. off=true 면 치운다",
         _obj(["name"], name=S, description=S, code=S, params=O, off=B), make)
+    app.more_tools(add, _obj)
     return out

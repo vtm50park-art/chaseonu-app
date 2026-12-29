@@ -17,6 +17,7 @@ VIDEO = ("Wan", "LTX", "Hunyuan 영상", "Mochi", "CogVideoX", "영상")
 SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 # 그 칸이 있으면 그 계열(앞에서부터)
 MARKS = (
+    ("LTX", r"(^|\.)patchify_proj\."),
     ("Hunyuan 영상", r"individual_token_refiner"),
     ("Flux 3", r"content_mode_blocks\."),
     ("HiDream", r"(^|\.)caption_projection\.0\.linear"),
@@ -24,8 +25,9 @@ MARKS = (
     ("Cosmos", r"(^|\.)blocks\.\d+\.mlp\.layer1\.|blocks\.block\d+\.blocks"),
     ("AuraFlow", r"(double|single)_layers\.\d+\.attn\.w[12]q"),
     ("PixArt", r"(^|\.)t_block\.1\."),
+    ("Kolors", r"(^|\.)encoder_hid_proj\."),
     ("Mochi", r"(^|\.)t5_yproj\."),
-    ("CogVideoX", r"(^|\.)blocks\.\d+\.norm1\.linear\.weight|(^|\.)transformer_blocks\.0\.norm1\.linear\.weight.*cog"),
+    ("CogVideoX", r"(^|\.)patch_embed\.text_proj\."),
     ("SeedVR2", r"mlp\.(all|vid)\.proj_in"),
     ("Hunyuan DiT", r"(^|\.)mlp_t5\.0\."),
     ("OmniGen 2", r"time_caption_embed\."),
@@ -128,6 +130,13 @@ def tell(head, info=None, name="") -> dict:
     fam, why = "", "파일 속 칸 이름과 크기"
     if folder in ("", "diffusion_models", "checkpoints", "loras"):
         fam = next((f for f, rx in MARKS if any(rx.search(k) for k in ks)), "")
+        if not fam and "adaln_single.emb.timestep_embedder" in text and "pos_embed.proj" in text and "patchify_proj" not in text:
+            fam = "PixArt"      # diffusers 꼴(LTX 에도 adaln_single 이 있어 patchify_proj 로 가른다)
+        cap = next((s for k, s in ks.items() if k.endswith("cap_embedder.1.weight") and len(s) == 2), None)
+        if cap and cap[0] in (2304, 3840):      # 같은 뼈대: 폭 2304 = Lumina 2, 3840 = Z-Image
+            fam = "Lumina 2" if cap[0] == 2304 else "Z-Image"
+        if fam == "Cosmos" and folder == "loras" and any(2048 in s for s in ks.values()) and not re.search("(?i)cosmos", str(name) + json.dumps(meta)):
+            fam = "Anima"      # Anima 는 Cosmos 2B 에서 자랐고 LoRA 가 걸리는 칸이 똑같다 — 이름이나 적힌 정보에 Cosmos 가 없으면 Anima
         mod = next((s for k, s in ks.items() if k.endswith("double_stream_modulation_img.lin.weight") and len(s) == 2), None)
         if mod:      # Flux 2: 폭 6144 = Dev, 4096 = Klein 9B, 3072 = Klein 4B
             fam = "Flux 2 Dev" if 6144 in mod else "Flux 2 Klein"
@@ -163,6 +172,10 @@ def tell(head, info=None, name="") -> dict:
             sub = "i2v21"
         if sub == "t2v" and wide == 1536:
             sub = "1.3b"
+    if fam == "PixArt":      # 앞 판(alpha)만 화면 크기·비율 칸이 따로 있고 그림을 푸는 VAE 가 다르다
+        sub = "alpha" if re.search(r"aspect_ratio_embedder|csize_embedder|ar_embedder", text) else "sigma"
+    if fam == "CogVideoX":
+        sub = "" if "\nblocks." in "\n" + text or ".diffusion_model.blocks." in text else "diffusers"
     if fam == "Flux 2 Klein":
         sub = "9b" if any(4096 in s for s in ks.values()) else "4b" if ks else ""
     if fam == "LTX" and "audio" in text:

@@ -53,7 +53,8 @@
     if (!D.motion[o.motion]) o.motion = o.motion === false || o.motion === 0 ? 'off' : 'full';
     if (!D.layout[o.layout]) o.layout = 'side';
     ['name', 'avatar', 'greeting', 'css'].forEach(k => { o[k] = String(o[k] ?? '').trim(); });
-    o.avatar = local(o.avatar);
+    let f0 = ''; try { f0 = localStorage.getItem('house.face') || ''; } catch (e) {} o.face = ['small', 'hide', 'big'].includes(o.face) ? o.face : ['small', 'hide', 'big'].includes(f0) ? f0 : 'small';
+    o.avatar = local(o.avatar); o.name = o.name || D.who.name;
     return o;
   }
   const themeId = l => l.theme === 'system' ? (deviceLight.matches ? 'day' : 'lobby') : l.theme;
@@ -89,16 +90,21 @@
     const k = Math.max(vw / nw, vh / nh), ox = (vw - nw * k) / 2, oy = (vh - nh * k) / 2; let r = rect || { left: bx, top: 0, width: vw, height: vh };
     const wk = parseFloat(hold.style.getPropertyValue('--walk')) || 1; if (rect && wk !== 1) { const cx = bx + vw / 2, cy = vh * .54; r = { left: cx + (rect.left - cx) / wk, top: cy + (rect.top - cy) / wk, width: rect.width / wk, height: rect.height / wk }; }
     pen.fillStyle = str(hex(D.themes[themeId(look)].bg)); pen.fillRect(0, 0, n, n);
-    try { pen.drawImage(el, (r.left - bx - ox) / k, (r.top - oy) / k, r.width / k, r.height / k, 0, 0, n, n); } catch (e) { return null; }
+    try { const fx = n / r.width, fy = n / r.height; pen.drawImage(el, (ox + bx - r.left) * fx, (oy - r.top) * fy, nw * k * fx, nh * k * fy); } catch (e) { return null; }
     let p; try { p = pen.getImageData(0, 0, n, n).data; } catch (e) { return null; }
     let best = null, bl = light ? 2 : -1;
     for (let i = 0; i < p.length; i += 4) { const q = [p[i], p[i + 1], p[i + 2]], y = lum(q); if (light ? y < bl : y > bl) { bl = y; best = q; } }
     return best;
   }
+  const union = l => { let o = null; l.forEach(n => { const r = n.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return; o = o ? { left: Math.min(o.left, r.left), top: Math.min(o.top, r.top), right: Math.max(o.right, r.right), bottom: Math.max(o.bottom, r.bottom) } : { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }); return o && { ...o, width: o.right - o.left, height: o.bottom - o.top }; };
+  // 글이 흐르는 기둥만 본다. 양옆의 등불과 벽은 그대로 남는다.
+  const column = () => { const s = document.getElementById('stage'), r = s && s.getBoundingClientRect(); if (!r || r.width < 1000 || s.dataset.view !== 'chat') return null; const t = document.getElementById('dock').getBoundingClientRect(); return t.width ? { left: t.left - 14, top: r.top, width: t.width + 28, height: r.height } : null; };
   const box = id => { const e = document.getElementById(id), r = e && e.getBoundingClientRect(); return r && r.width > 4 && r.height > 4 ? r : null; };
+  // 지금 화면에서 사진 위에 바로 놓이는 큰 글자 자리.
+  const heads = () => { const s = document.getElementById('stage'), v = s && s.dataset.view; if (!v || v === 'chat') return union(document.querySelectorAll('#helloText>*')); const h = document.querySelector(`#${v} .hall h1`), r = h && h.getBoundingClientRect(); if (!r || !r.width) return null; const t = s.getBoundingClientRect().top; root.style.setProperty('--hb', Math.round(r.bottom - t + (h.closest('.page').scrollTop || 0)) + 'px'); root.style.setProperty('--hr', Math.round(r.right - s.getBoundingClientRect().left) + 'px'); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
   function measure(grow) {
-    const el = document.querySelector('#bg>.now'); if (!el) return;
-    const light = D.themes[themeId(look)].light, all0 = spotAt(el, light, null), home0 = spotAt(el, light, box('helloText'));
+    let el = document.querySelector('#bg>.now'); if (!el) return; if (el.tagName === 'PICTURE') el = el.querySelector('img');
+    const light = D.themes[themeId(look)].light, all0 = spotAt(el, light, column()), home0 = spotAt(el, light, heads());
     // 영상은 다음 장면이 더 밝을 수 있어 여유를 둔다.
     const far = light ? [0, 0, 0] : [255, 255, 255], room = c => el.tagName === 'VIDEO' && c ? mix(c, far, .4) : c, all = room(all0), home = room(home0);
     seen = grow && seen ? { all: worse(seen.all, all, light), home: worse(seen.home, home, light) } : { all, home };
@@ -106,23 +112,42 @@
   }
   function worse(a, b, light) { return !a ? b : !b ? a : (light ? lum(b) < lum(a) : lum(b) > lum(a)) ? b : a; }
 
+  /* 실사 사진. house/tools/photos.py 가 구워 둔 벌에서 화면에 맞는 것 하나만 받는다. 아직 없는 자리는 그림으로. */
+  const PH = window.HOUSE_PHOTOS || {}, INSTEAD = { day: 'gallery' };
+  const row = (name, side) => { const p = PH[name] || PH[INSTEAD[name]]; return p && (p[side] || p.w || p.m); };
+  const of = (name, side) => { const p = PH[name] ? name : INSTEAD[name], k = PH[p] && PH[p][side] ? side : PH[p] && PH[p].w ? 'w' : 'm'; return (f) => Object.entries(row(name, side).s).map(([w, h]) => `/static/photos/${p}_${k}_${w}.${h[f]}.${f} ${w}w`).join(', '); };
+  // 목록이나 액자에 넣을 그림 한 장. sizes 는 화면에 놓이는 폭.
+  function pic(name, sizes = '320px', { side = 'w', alt = '', cls = '', eager = false, other = '' } = {}) {
+    const p = row(name, side), src = other || `/static/scenes/${name}.svg`, a = `alt="${alt}" class="${cls}" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}`;
+    if (!p) return `<img src="${src}" ${a}>`; const s = of(name, side), last = s('webp').split(', ')[0].split(' ')[0];
+    return `<picture style="background:url(${p.b}) center/cover"><source type="image/avif" srcset="${s('avif')}" sizes="${sizes}"><source type="image/webp" srcset="${s('webp')}" sizes="${sizes}"><img src="${last}" ${a}></picture>`;
+  }
+  let room = '';
+  function photoBack(name, holder) {
+    const vw = holder.offsetWidth || innerWidth, vh = innerHeight, side = vw / vh < .9 ? 'm' : 'w', p = row(name, side); if (!p) return null;
+    const need = Math.max(vw, vh * p.r), dpr = devicePixelRatio || 1, cap = side === 'm' ? 1080 : 1672, d = document.createElement('div');
+    d.innerHTML = pic(name, Math.floor(Math.min(need, cap / dpr)) + 'px', { side, eager: true }); return d.firstElementChild;
+  }
+
   function backdrop(l) {
     const holder = document.getElementById('bg'); if (!holder) return;
     let url = '';
-    if (l.bg.kind === 'scene') url = l.bg.url || `/static/scenes/${D.themes[themeId(l)].scene}.svg`;
+    const mine = l.bg.kind === 'scene' && !l.bg.url && room && row(room, 'w') && !D.themes[themeId(l)].light ? room : '';
+    if (l.bg.kind === 'scene') url = mine ? `/static/scenes/${mine}.svg` : l.bg.url || `/static/scenes/${D.themes[themeId(l)].scene}.svg`;
     else if (l.bg.kind === 'image' || l.bg.kind === 'video') url = l.bg.url;
+    const tn = row(url.startsWith('/static/scenes/') ? url.slice(15, -4) : 'lobby', 'w'); root.style.setProperty('--blank', tn ? `url(${tn.b})` : 'none');
     const key = l.bg.kind + '|' + url + '|' + themeId(l);
     root.style.setProperty('--blur', l.bg.blur + 'px');
     root.dataset.bg = url ? l.bg.kind : 'none';
     if (key === seenKey) return; seenKey = key;
     const my = ++turn; clearInterval(watch); seen = null;
     if (!url) { holder.replaceChildren(); return; }
-    const el = document.createElement(l.bg.kind === 'video' ? 'video' : 'img');
+    const ph = l.bg.kind === 'scene' ? photoBack(url.slice(15, -4), holder) : null, el = ph ? ph.querySelector('img') : document.createElement(l.bg.kind === 'video' ? 'video' : 'img'), top = ph || el;
     const show = () => {
       if (my !== turn) return;
-      [...holder.children].forEach(o => o.classList.toggle('now', o === el)); measure();
-      [...holder.children].forEach(o => o !== el && setTimeout(() => o.remove(), 500));
-      requestAnimationFrame(() => el.classList.add('in'));
+      [...holder.children].forEach(o => o.classList.toggle('now', o === top)); measure();
+      [...holder.children].forEach(o => o !== top && setTimeout(() => o.remove(), 500));
+      requestAnimationFrame(() => { top.classList.add('in', 'got'); });
     };
     if (l.bg.kind === 'video') {
       Object.assign(el, { muted: true, loop: true, autoplay: true, playsInline: true }); el.setAttribute('muted', '');
@@ -131,8 +156,8 @@
         watch = setInterval(() => { if (document.hidden || el.paused) return; measure(true); }, 140);
       }, { once: true });
     } else { el.alt = ''; el.decoding = 'async'; el.addEventListener('load', show, { once: true }); }
-    el.addEventListener('error', () => { if (my === turn) { el.remove(); root.dataset.bg = 'none'; } });
-    el.src = url; holder.append(el);
+    el.addEventListener('error', () => { if (my === turn) { top.remove(); root.dataset.bg = 'none'; } });
+    if (!ph) el.src = url; holder.append(top); if (ph) { if (!holder.querySelector('.now')) top.classList.add('in'); if (el.complete && el.naturalWidth) show(); }
   }
 
   function paint() {
@@ -140,16 +165,17 @@
     colors(l); backdrop(l);
     root.style.setProperty('--scale', l.scale);
     root.style.setProperty('--r', l.radius + 'px');
-    root.dataset.font = l.font; root.dataset.density = l.density; root.dataset.motion = l.motion; root.dataset.layout = l.layout;
+    root.dataset.font = l.font; root.dataset.density = l.density; root.dataset.motion = l.motion; root.dataset.layout = l.layout; root.dataset.face = l.face;
     if (sheet) try { sheet.replaceSync(l.css.replace(/@import[^;]*;?/gi, '').replace(/url\(\s*(['"]?)\s*(?:[a-z][a-z0-9+.-]*:)?\/\//gi, 'url($1about:')); } catch (e) {}
-    const name = l.name; document.title = name || '집';
-    document.querySelectorAll('[data-name]').forEach(n => { n.textContent = name || n.dataset.empty || ''; n.classList.toggle('noname', !name); });
+    const name = l.name; document.title = name;
+    document.querySelectorAll('[data-name]').forEach(n => { n.textContent = n.dataset.say || name; n.classList.toggle('saying', !!n.dataset.say); });
     document.querySelectorAll('[data-greeting]').forEach(n => { n.textContent = l.greeting; n.hidden = !l.greeting; });
-    document.querySelectorAll('[data-face]').forEach(n => {
-      const on = l.avatar; n.hidden = !on && n.dataset.face !== 'mark';
+    document.querySelectorAll('[data-face]:not(html)').forEach(n => {
+      if (n.dataset.face === 'full' && l.face !== 'big') { n.replaceChildren(); delete n.dataset.src; return; }
+      const on = l.avatar || D.who[n.dataset.face || 'face'];
       if (n.dataset.src === on) return; n.dataset.src = on;
-      if (on) { const i = new Image(); i.src = on; i.alt = ''; n.replaceChildren(i); n.classList.add('has'); }
-      else { n.classList.remove('has'); if (n._mark) n.innerHTML = n._mark; }
+      if (n.dataset.face === 'full' && !l.avatar && row('face', 'm')) { n.innerHTML = pic('face', '(max-width:819px) min(100vw,520px), 34vw', { side: 'm', alt: '', eager: true }); n.querySelector('img').alt = name; return; }
+      const i = new Image(); i.src = on; i.alt = n.dataset.face === 'full' ? name : ''; n.replaceChildren(i);
     });
     dispatchEvent(new CustomEvent('house:look', { detail: l }));
   }
@@ -159,9 +185,10 @@
 
   window.houseLook = {
     plain, data: D, ratio: (a, b) => ratio(hex(a), hex(b)), clean,
-    get: () => structuredClone(look),
-    set(x, keep = true) { if (plain) return; look = clean(x); if (keep) try { localStorage.setItem('house.look', JSON.stringify(look)); } catch (e) {} paint(); },
-    paint, measure: again
+    get: () => structuredClone(look), face: () => look.avatar || D.who.face,
+    set(x, keep = true) { if (plain) return; look = clean(x); if (keep) try { localStorage.setItem('house.look', JSON.stringify(look)); localStorage.setItem('house.face', look.face); } catch (e) {} paint(); },
+    paint, measure: again, pic, has: n => !!row(n, 'w'), own: n => !!PH[n],
+    room(n) { if (n === room) return; room = n; backdrop(look); again(); }
   };
   if (!plain) try { const s = JSON.parse(localStorage.getItem('house.look')); if (s) look = clean(s); } catch (e) {}
   paint();

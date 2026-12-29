@@ -1,7 +1,7 @@
 // 창고(찾기·받기), 받는 중 줄, 내 모델(진열장·자리·한 벌).
 import { icon } from './icons.js';
 import { blocks, esc } from './md.js';
-import { $, el, api, arr, menu, toast, say, size, count, left, here, nameOf, clip } from './ui.js';
+import { small, $, el, api, arr, menu, toast, say, size, count, left, here, nameOf, clip } from './ui.js';
 
 export const KINDS = [
   ['brain', '두뇌', 'brain'], ['image', '그림', 'image'], ['lora', 'LoRA', 'layers'], ['video', '영상', 'video'], ['upscale', '확대', 'zoom'], ['controlnet', 'ControlNet', 'person'],
@@ -20,9 +20,9 @@ const SORTS = [['downloads', '많이 받은'], ['trend', '요즘 뜨는'], ['lik
 const usedBy = m => arr(m.used_by).flatMap(x => typeof x === 'string' ? x.split(',') : [x.slot || x.id]).map(s => String(s).trim()).filter(Boolean);
 // 바깥 그림은 집을 거쳐 가져온다. 화면이 바깥을 직접 부르지 않는다.
 const seen = u => here(u) || (/^https:\/\//.test(u || '') ? '/api/store/thumb?url=' + encodeURIComponent(u) : '');
-const pic = (u, m = {}) => seen(u) ? `<img data-n="${esc(m.name || '')}" data-k="${esc(m.kind || '')}" src="${esc(seen(u))}" alt="" loading="lazy" decoding="async" draggable="false">` : '';
+const pic = (u, m = {}) => seen(u) ? `<img data-n="${esc(m.name || '')}" data-k="${esc(m.kind || '')}" src="${esc(small(seen(u), m.big ? 1080 : 320))}" alt="" loading="lazy" decoding="async" draggable="false">` : '';
 // 그림이 없는 모델은 이름을 크게 새긴 판으로 건다.
-const plate = m => `<span class="plate" aria-hidden="true">${icon(kindRow(m.kind)[2])}<b>${esc(String(m.name || nameOf(m.ref || '')).split('/').pop().replace(/[-_.]?(gguf|safetensors)$/i, '').replace(/[-_]+/g, ' ').slice(0, 36))}</b></span>`;
+const plate = m => `<span class="plate" style="--bx:${[...String(m.name || m.ref || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 101, 7)}%" aria-hidden="true">${icon(kindRow(m.kind)[2])}<b>${esc(String(m.name || nameOf(m.ref || '')).split('/').pop().replace(/[-_.]?(gguf|safetensors)$/i, '').replace(/[-_]+/g, ' ').slice(0, 36))}</b></span>`;
 
 // 그림이 오다 만 자리는 이름판으로 바꾼다.
 document.addEventListener('error', e => { const i = e.target; if (i.tagName !== 'IMG') return; if (i.dataset.n !== undefined) i.outerHTML = i.closest('.th') ? icon('layers') : plate({ name: i.dataset.n, kind: i.dataset.k }); else if (i.closest('.it-strip')) i.closest('button').remove(); }, true);
@@ -72,12 +72,15 @@ async function tell(id, act) { try { await api('/api/store/jobs/' + encodeURICom
 
 function stream() {
   if (es) es.close(); es = new EventSource('/api/events');
-  es.onopen = () => { tries = 0; jobsNow(); };
+  es.onopen = () => { tries = 0; jobsNow(); dispatchEvent(new CustomEvent('house:studio')); dispatchEvent(new CustomEvent('house:benchnews')); };
   es.onerror = () => { es && es.close(); clearTimeout(stream.t); stream.t = setTimeout(stream, Math.min(10000, 600 * 2 ** tries++)); };
   const on = (k, f) => es.addEventListener(k, e => { try { f(JSON.parse(e.data)); } catch (x) {} });
   on('job', d => job(d.job || d));
   on('look', d => { const l = d.look || d; dispatchEvent(new CustomEvent('house:saidlook', { detail: l })); });
   const again = () => { clearTimeout(again.t); again.t = setTimeout(() => loadShelf().then(() => { if (view === 'shelf') paintShelf(); marks(); }), 180); }; on('shelf', again); on('slots', d => { slotNow = d.slots || slotNow; again(); view === 'shelf' && loadSets(); }); on('learned', () => dispatchEvent(new Event('house:learned'))); on('sets', () => view === 'shelf' && loadSets());
+  on('hello', () => dispatchEvent(new Event('house:hello')));
+  on('bench', d => dispatchEvent(new CustomEvent('house:benchnews', { detail: d })));
+  on('studio', d => dispatchEvent(new CustomEvent('house:studio', { detail: d })));
   on('brain', () => dispatchEvent(new Event('house:brain')));
 }
 async function jobsNow() { try { const l = arr(await api('/api/store/jobs')), ids = new Set(l.map(j => j.id)); [...J.keys()].forEach(k => { if (!ids.has(k)) J.delete(k); }); l.forEach(j => { if (!isOver(j)) J.set(j.id, { ...J.get(j.id), ...j }); }); paintJobs(); marks(); } catch (e) {} }
@@ -164,7 +167,7 @@ function paintItem(d, m) {
     const v = vs[vi] || null, files = arr((v && v.files) || d.files), sets = (v && (v.settings || v.recommended)) || d.settings || d.recommended || d.advice, trig = arr((v && v.trigger) || d.trigger).flatMap(x => String(x).split(/,\s*/)).filter(Boolean), P = pics(v);
     const rank = f => ({ '좋음': 0, '빠듯': 1, '큼': 2 }[f.fits] ?? 1);
     if (!file || !files.includes(file)) file = files.find(f => f.pick || f.best) || [...files].sort((a, b) => rank(a) - rank(b) || (b.size || 0) - (a.size || 0))[0] || null;
-    const big = D.querySelector('.it-pics'); big.innerHTML = `<div class="it-big">${P[0] ? `<button aria-label="크게 보기">${pic(P[0].url, d)}</button>` : plate(d)}</div>${P.length > 1 ? `<div class="it-strip">${P.slice(0, 24).map((x, i) => `<button aria-label="예시 ${i + 1}" ${i ? '' : 'aria-current="true"'}><img src="${esc(x.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}`;
+    const big = D.querySelector('.it-pics'); big.innerHTML = `<div class="it-big">${P[0] ? `<button aria-label="크게 보기">${pic(P[0].url, { ...d, big: 1 })}</button>` : plate(d)}</div>${P.length > 1 ? `<div class="it-strip">${P.slice(0, 24).map((x, i) => `<button aria-label="예시 ${i + 1}" ${i ? '' : 'aria-current="true"'}><img src="${esc(x.url)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}`;
     let at = 0; const bb = big.querySelector('.it-big button'); if (bb) bb.onclick = () => dispatchEvent(new CustomEvent('house:zoom', { detail: { list: P, at } }));
     big.querySelectorAll('.it-strip button').forEach((b, i) => { b.onclick = () => { at = i; bb.firstChild.src = P[i].url; big.querySelectorAll('.it-strip button').forEach(x => x.toggleAttribute('aria-current', false)); b.setAttribute('aria-current', 'true'); }; });
     const pairs = sets && typeof sets === 'object' && !Array.isArray(sets) ? Object.entries(sets).filter(([, x]) => x != null && x !== '') : [];
@@ -211,11 +214,12 @@ function cardMenu(m, n, at) {
   if (m.ask_kind) it.push(['brush', '계열 고르기', () => setTimeout(() => menu(at, FAMILY.map(f => ['', f, () => plug(m, ss[0][0], { kind: m.kind, family: f })])), 0)]);
   it.push(['', '모델'], ['pen', '이름 바꾸기', () => rename(m, n)], ['bin', '치우기', () => remove(m)]); menu(at, it);
 }
+let setText = '', setOn = false; // 적던 이름은 진열장이 새로 그려져도 남는다
 function paintSets() {
   const b = page.querySelector('.sets'); if (!b) return;
   b.replaceChildren(...sets.map(s => { const n = el(`<button class="set${s.on || s.used || s.current ? ' on' : ''}">${icon('layers')}<span>${esc(s.name)}</span></button>`); n.oncontextmenu = e => { e.preventDefault(); menu(n, [['bin', '지우기', async () => { try { await api('/api/sets/' + encodeURIComponent(s.id), 'DELETE'); loadSets(); } catch (x) { toast(x.message); } }]]); }; n.onclick = async () => { n.disabled = true; try { await api(`/api/sets/${encodeURIComponent(s.id)}/use`, 'POST', {}); sets.forEach(x => { x.on = x === s; }); await loadShelf(); paintShelf(); await loadSets(); dispatchEvent(new Event("house:brain")); toast(`「${s.name}」 한 벌로 갈아입었습니다`); } catch (e) { toast(e.message); } n.disabled = false; }; return n; }));
-  const add = el(`<form class="set new">${icon('plus')}<input placeholder="지금 한 벌 저장" aria-label="한 벌 이름" maxlength="40"></form>`); const i = add.lastChild;
-  add.onsubmit = async e => { e.preventDefault(); const name = i.value.trim(); if (!name) { i.focus(); return; } try { await api('/api/sets', 'POST', { name }); i.value = ''; await loadSets(); toast(`「${name}」 저장했습니다`); } catch (x) { toast(x.message); } }; b.append(add);
+  const add = el(`<form class="set new">${icon('plus')}<input placeholder="지금 한 벌 저장" aria-label="한 벌 이름" maxlength="40"></form>`); const i = add.lastChild; i.value = setText; i.oninput = () => { setText = i.value; }; i.onfocus = () => { setOn = true; }; i.onblur = () => { if (i.isConnected) setOn = false; }; if (setOn) requestAnimationFrame(() => i.isConnected && i.focus({ preventScroll: true }));
+  add.onsubmit = async e => { e.preventDefault(); const name = i.value.trim(); if (!name) { i.focus(); return; } try { await api('/api/sets', 'POST', { name }); i.value = setText = ''; await loadSets(); toast(`「${name}」 저장했습니다`); } catch (x) { toast(x.message); } }; b.append(add);
 }
 // 같은 모습이면 다시 그리지 않는다. 막대를 끄는 손 밑에서 화면이 바뀌지 않게.
 let sig = ''; const sigOf = () => JSON.stringify([shelf, [...away]]);
@@ -258,6 +262,7 @@ function paintShelf() {
 function seek(kind, q) {
   Q.kind = kind; Q.q = q || ''; const was = built; if (!built) buildStore(); store.querySelector('.hunt input').value = Q.q; store.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-checked', b.dataset.kind === Q.kind)); if (was) hunt(); go('#/store');
 }
+addEventListener('house:hunt', e => { const v = String(e.detail || ''); seek('', urlish(v) ? '' : v); if (urlish(v)) byUrl(v); });
 function choose(slot, kinds, at, now) {
   const ms = shelf.filter(m => !away.has(m.id) && kinds.includes(kid(m.kind)) && !usedBy(m).includes(slot)), it = ms.map(m => ['', m.name, () => plug(m, slot, slot === 'loras' ? { strength: m.strength ?? .8 } : {})]);
   if (now) slot !== 'brain' && it.push(['close', '빼기', () => unplug(now, slot)]); if (kinds[0] !== 'voice') it.push(['store', '창고에서 찾기', () => seek(kinds[0], '')]); menu(at, it);

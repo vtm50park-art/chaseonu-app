@@ -1,0 +1,65 @@
+{
+ "v": 1,
+ "id": "v09-lookbook",
+ "name": "LOOKBOOK TURN",
+ "say": "룩북 한 바퀴",
+ "kind": "person",
+ "quality": "standard",
+ "still": "07-professional-studio",
+ "look": "A model in a full outfit against a seamless grey backdrop, shoes in frame",
+ "motion": "turn",
+ "camera": "still",
+ "seconds": 5,
+ "shot": {
+  "ratio": "9:16"
+ },
+ "cuts": [],
+ "join": "last",
+ "tune": {
+  "wan22": {
+   "shift": 6.0,
+   "cfg": 3.6,
+   "steps_x": 1.1
+  },
+  "wan21": {
+   "cfg": 5.4
+  },
+  "hunyuan": {
+   "shift": 8.0
+  },
+  "ltxav": {
+   "cfg": 3.2
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "standard",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 1.5,
+   "mix": 0.5
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.8,
+   "color": 0.7
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 1.0,
+   "saturation": 0.98,
+   "bloom": 0.0,
+   "grain": 0.05,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

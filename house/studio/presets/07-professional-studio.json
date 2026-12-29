@@ -1,0 +1,88 @@
+{
+ "v": 1,
+ "id": "07-professional-studio",
+ "name": "PROFESSIONAL STUDIO",
+ "say": "전문 스튜디오 인물 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A professional studio portrait, tethered capture, colour-checked, seamless mid-grey backdrop with soft falloff",
+  "near": "honest skin detail, defined catchlight from a single softbox, hair separated from the backdrop by a small rim light",
+  "far": "clean edge separation from the backdrop, true garment colour, relaxed upright posture"
+ },
+ "tags": "professional studio portrait, softbox key light, rim light, seamless grey backdrop, accurate color, sharp focus on eyes",
+ "avoid": "outdoor, cluttered background, harsh flash, lens flare",
+ "shot": {
+  "framing": "half",
+  "facing": "45",
+  "angle": "eye",
+  "lens": "85",
+  "light": "studio",
+  "ratio": "4:5"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.4
+  },
+  "Flux 2 Dev": {
+   "guidance": 3.0
+  },
+  "SDXL 계열": {
+   "cfg": 4.5,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras"
+  },
+  "SD 1.5": {
+   "cfg": 6.0
+  },
+  "Qwen-Image": {
+   "cfg": 3.0
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.4,
+   "denoise": 0.27
+  },
+  "face": {
+   "on": "standard",
+   "denoise": 0.25,
+   "pad": 0.5,
+   "most": 2
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.35,
+   "pad": 0.5,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.55
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.12,
+   "contrast": 1.01,
+   "saturation": 0.97,
+   "warmth": 0.0,
+   "bloom": 0.0,
+   "grain": 0.06,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "light",
+   0.45
+  ],
+  [
+   "skin",
+   0.35
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

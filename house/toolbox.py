@@ -204,9 +204,6 @@ def builtin(cfg, db_path) -> dict:
         "model_hands": ["model_hands.py", "--ollama-url", cfg["ollama_url"], "--model", cfg["model"], "--comfy-dir", t["comfy_dir"], "--disk-dir", data, "--memory-gb", s(memory)],
         "media_edit": ["media_edit.py", "--out-dir", m["out_dir"], "--ffmpeg", s(m.get("ffmpeg") or ""), "--timeout", s(float(m.get("timeout_sec", 21600))), "--download-max-mb", s(float(m.get("download_max_mb", 20000))),
                        "--any-input", "1", *allow(list(dict.fromkeys([*(m.get("allow_dirs") or []), m["out_dir"], t["videos_dir"], t["images_dir"], cfg["attach_dir"]])))],
-        "browser_hands": ["browser_hands.py", "--profile-dir", t["browser_profile_dir"], "--profile-new", "1", "--shots-dir", t["browser_shots_dir"], "--download-dir", t["browser_download_dir"],
-                          "--headless", "1" if t.get("browser_headless") is True else "0", "--sandbox", "0" if t.get("browser_sandbox") is False else "1", "--executable", s(t.get("browser_executable") or ""),
-                          "--shots-keep", s(int(t.get("browser_shots_keep", 200))), "--shots-hours", s(float(t.get("browser_shots_hours", 72))), "--hold", "0", "--act", "1"],
         "memory_shelf": ["memory_shelf.py", "--db", db_path, "--max-chars", mc],
         "method_shelf": ["method_shelf.py", "--skills-dir", os.path.join(conf.ROOT, "skills"), "--max-chars", mc],
         "my_tools": ["my_tools.py", "--dir", cfg["my_tools_dir"], "--work-dir", t["pc_work_dir"]],
@@ -224,10 +221,8 @@ _CARDY = re.compile(r"✅|카드|여쭙|되묻|말씀드린|summary")
 
 
 def master(text) -> str:
-    """도구 모듈이 쓰는 옛 부름말을 이 집 말로."""
-    for a, b in (("본부장님께", "주인에게"), ("본부장님 ", "주인의 "), ("본부장님", "주인"), ("본부장", "주인"), ("차선우 전용 ", "이 집 전용 ")):
-        text = text.replace(a, b)
-    return text
+    """도구 모듈이 지은 말의 이름과 부름말을 지금 것으로."""
+    return conf.me(re.sub(r"본부장(?!님)", "본부장님", text))
 
 
 def house_say(group, text, bad) -> str:
@@ -240,10 +235,8 @@ def house_say(group, text, bad) -> str:
     if group in ("pc_hands", "method_shelf"):
         lines[0] = master(lines[0])
     elif group == "memory_shelf":
-        lines = [re.sub(r"(^|」 |물으신 말 — )본부장님: ", r"\1주인: ", re.sub(r"(^|」 )차선우: ", r"\1나: ", x)) for x in lines]
+        lines = [re.sub(r"(^|」 |물으신 말 — )(본부장님|차선우): ", lambda m: m.group(1) + conf.me(m.group(2)) + ": ", x) for x in lines]
         lines[0] = master(lines[0])
-    elif group == "browser_hands":
-        lines = [master(x) if re.match(r"\(|회사 구글|로그인 화면입니다|「사람인지|비밀번호를 넣는|사이트로 나가려던|확인창 ", x) else x for x in lines]
     return "\n".join(lines)
 
 
@@ -299,6 +292,7 @@ class Toolbox:
         self.servers, self.labels = {}, dict(LABELS)
         for k, a in builtin(cfg, db.path).items():
             self.servers[k] = Server(k, py, [os.path.join(conf.MCP, a[0]), *a[1:]], log=log)
+        self.inner = {h.get("group") or "home" for h in self.home.values()} - {"home"}      # 집 안에서 도는 묶음(크롬 손). 켜고 끌 수 있다
         self.my_mark = None
         for x in cfg.get("mcp_servers") or []:
             sid = re.sub(r"[^A-Za-z0-9_-]", "_", str(x.get("id") or ""))[:40]
@@ -325,7 +319,7 @@ class Toolbox:
 
     def turn(self, changes: dict):
         cur = self.db.getj("tools_on", {}) or {}
-        cur.update({k: bool(v) for k, v in changes.items() if k in self.servers})
+        cur.update({k: bool(v) for k, v in changes.items() if k in self.servers or k in self.inner})
         self.db.setj("tools_on", cur)
         for k, v in changes.items():
             if k in self.servers:
@@ -349,7 +343,7 @@ class Toolbox:
                 self.restart(k)
 
     def public(self) -> list:
-        return [{"id": k, "label": self.labels.get(k, k), "on": self.on(k), "ok": s.alive() and s.tools is not None} for k, s in self.servers.items()]
+        return [{"id": k, "label": self.labels.get(k, k), "on": self.on(k), "ok": s.alive() and s.tools is not None} for k, s in self.servers.items()] + [{"id": k, "label": self.labels.get(k, k), "on": self.on(k), "ok": True} for k in sorted(self.inner)]
 
     def _tools(self, k) -> list:
         s = self.servers[k]
@@ -379,8 +373,11 @@ class Toolbox:
         """{두뇌가 부르는 이름: {server, name, group, label, tool(올라마 꼴), size, core}}"""
         out = {}
         for n, h in self.home.items():
-            tool = {"type": "function", "function": {"name": n, "description": h["desc"], "parameters": h["schema"]}}
-            out[n] = {"group": "home", "name": n, "label": h["label"], "tool": tool, "size": tokens(tool), "core": True}
+            g = h.get("group") or "home"
+            if g != "home" and not self.on(g):
+                continue
+            tool = {"type": "function", "function": {"name": n, "description": conf.me(h["desc"]), "parameters": h["schema"]}}
+            out[n] = {"group": g, "home": True, "name": n, "label": h["label"], "tool": tool, "size": tokens(tool), "core": True}
         groups = [k for k in self.servers if self.on(k)]
         got = {}
         ts = [threading.Thread(target=lambda k=k: got.__setitem__(k, self._tools(k)), daemon=True) for k in groups]
@@ -404,7 +401,7 @@ class Toolbox:
         """두뇌에게 늘 싣는 도구 목록과 이름들. 목록은 켜 둔 묶음이 같으면 글자 하나까지 같다(올라마의 앞부분 재사용이 깨지지 않게).
         자주 쓰는 것만 바로 싣고, 나머지는 open_tools 로 쓰는 법을 읽은 뒤 use_tool 로 부른다 — 목록은 그대로다."""
         show = [n for n in BASE if n in specs]
-        on = [k for k in ["home", *self.servers] if (k == "home" or self.on(k)) and (k != "my_tools" or any(s["group"] == k for s in specs.values()))]
+        on = [k for k in ["home", *sorted(self.inner), *self.servers] if (k == "home" or self.on(k)) and (k != "my_tools" or any(s["group"] == k for s in specs.values()))]
         more = [k for k in on if any(s["group"] == k and n not in show for n, s in specs.items()) or k in REMOTE or k == "google"]
         tools = [specs[n]["tool"] for n in show]
         if more:
@@ -414,7 +411,7 @@ class Toolbox:
         return tools, show
 
     def close(self):
-        ts = [threading.Thread(target=s.close, args=(14 if k == "browser_hands" else 2,)) for k, s in self.servers.items() if s.proc]
+        ts = [threading.Thread(target=s.close, args=(2,)) for k, s in self.servers.items() if s.proc]
         for t in ts:
             t.start()
         for t in ts:

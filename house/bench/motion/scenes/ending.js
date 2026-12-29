@@ -1,0 +1,7 @@
+// 끝 화면: 바탕이 차오르고 이름 · 한마디 · 단추가 차례로. 뒤에 고운 빛이 천천히 돈다
+(root, p, K, beat) => {
+  const bg = K.el(root, `position:absolute;inset:0;background:${p.back}`), g = [0, 1].map(i => K.el(bg, `position:absolute;width:${K.W * 1.2}px;height:${K.W * 1.2}px;border-radius:50%;background:radial-gradient(circle,${K.a(i ? p.color2 : p.color, .5)},transparent 65%)`));
+  const box = K.el(root, `position:relative;display:flex;flex-direction:column;align-items:center;gap:${K.U * 3}px;text-align:center`), im = p.image ? K.el(box, `max-width:${K.U * 30}px;max-height:${K.U * 30}px;object-fit:contain`, '', 'img') : null; if (im) im.src = p.image;
+  const x = K.text(box, p.text, K.U * 15, `font-weight:900;letter-spacing:-.045em;color:${p.ink}`, K.W * .86, 2), sub = p.sub ? K.text(box, p.sub, K.U * 5.2, `font-weight:500;color:${p.ink};opacity:.9`, K.W * .8, 2) : null, bt = p.button ? K.text(box, p.button, K.U * 5.2, `margin-top:${K.U * 3}px;font-weight:800;color:${K.on(p.color)};background:${p.color};padding:.7em 1.5em .78em;border-radius:9em`, K.W * .8, 1) : null;
+  return (t, v) => { bg.style.clipPath = `inset(${100 - 100 * K.at(v, 0, .55, 'expo')}% 0 0 0)`; g.forEach((c, i) => { const a = v * .5 + i * 3.1; c.style.transform = `translate(${K.W * (-.1 + .35 * Math.cos(a))}px,${K.H * (.2 + .3 * Math.sin(a))}px)`; }); [im, x, sub, bt].filter(Boolean).forEach((c, i) => K.put(c, { y: K.mix(K.U * 6, 0, K.at(v, .35 + i * .16, .6, 'expo')), o: K.at(v, .35 + i * .16, .35), s: c === bt ? 1 + .035 * Math.max(beat(t), Math.sin(Math.max(0, v - 1.4) * 4)) * (v > 1.4) : 1 })); };
+}

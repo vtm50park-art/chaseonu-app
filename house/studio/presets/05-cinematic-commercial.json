@@ -1,0 +1,88 @@
+{
+ "v": 1,
+ "id": "05-cinematic-commercial",
+ "name": "CINEMATIC COMMERCIAL",
+ "say": "영화 및 프리미엄 광고 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A frame from a premium commercial shot on a large-format cinema camera with anamorphic glass, motivated lighting, soft highlight roll-off, open shadows",
+  "near": "real skin holding detail in the shadow side, moist eyes with one practical light reflected, sweat and texture left in",
+  "far": "layered depth with foreground, subject and background, practical lights inside the frame, haze catching the light"
+ },
+ "tags": "cinematic still, large format, anamorphic, motivated practical lighting, soft highlight rolloff, film still, atmospheric haze",
+ "avoid": "flat lighting, hdr, neon oversaturation, teal and orange overgrade",
+ "shot": {
+  "framing": "knee",
+  "facing": "45",
+  "angle": "eye",
+  "lens": "35",
+  "light": "cinema",
+  "ratio": "16:9"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.6
+  },
+  "Flux 2 Dev": {
+   "guidance": 3.2
+  },
+  "SDXL 계열": {
+   "cfg": 4.8,
+   "sampler": "dpmpp_2m_sde",
+   "scheduler": "exponential"
+  },
+  "SD 1.5": {
+   "cfg": 6.0
+  },
+  "Qwen-Image": {
+   "cfg": 3.2
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.4,
+   "denoise": 0.3
+  },
+  "face": {
+   "on": "standard",
+   "denoise": 0.28,
+   "pad": 0.7,
+   "most": 3
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.38,
+   "pad": 0.6,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.55
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.35,
+   "contrast": 0.95,
+   "saturation": 0.9,
+   "warmth": 0.12,
+   "bloom": 0.09,
+   "grain": 0.24,
+   "grain_size": 1.7
+  }
+ },
+ "lora_kinds": [
+  [
+   "light",
+   0.5
+  ],
+  [
+   "style",
+   0.5
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

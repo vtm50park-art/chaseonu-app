@@ -1,0 +1,86 @@
+{
+ "v": 1,
+ "id": "v07-music-video",
+ "name": "MUSIC VIDEO",
+ "say": "뮤직비디오",
+ "kind": "person",
+ "quality": "standard",
+ "still": "05-cinematic-commercial",
+ "look": "A performer on an atmospheric set, coloured backlight, haze",
+ "motion": "sing",
+ "camera": "orbit",
+ "seconds": 5,
+ "shot": {
+  "ratio": "16:9"
+ },
+ "cuts": [
+  {
+   "seconds": 4,
+   "motion": "sing",
+   "camera": "in"
+  },
+  {
+   "seconds": 3,
+   "motion": "dance",
+   "camera": "hand"
+  },
+  {
+   "seconds": 4,
+   "motion": "sing",
+   "camera": "orbit"
+  },
+  {
+   "seconds": 3,
+   "motion": "dance",
+   "camera": "whip"
+  }
+ ],
+ "join": "still",
+ "tune": {
+  "wan22": {
+   "shift": 7.0,
+   "cfg": 3.8
+  },
+  "wan21": {
+   "cfg": 6.0,
+   "shift": 7.0
+  },
+  "hunyuan": {
+   "shift": 9.0
+  },
+  "ltxav": {
+   "cfg": 3.4
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "master",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 1.8,
+   "mix": 0.55
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.3,
+   "color": 0.5
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 1.05,
+   "saturation": 0.95,
+   "bloom": 0.12,
+   "grain": 0.22,
+   "grain_size": 1.8
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

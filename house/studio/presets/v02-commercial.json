@@ -1,0 +1,78 @@
+{
+ "v": 1,
+ "id": "v02-commercial",
+ "name": "PREMIUM COMMERCIAL",
+ "say": "프리미엄 광고 필름",
+ "kind": "person",
+ "quality": "standard",
+ "still": "05-cinematic-commercial",
+ "look": "A premium commercial scene, motivated light, haze in the air",
+ "motion": "pose",
+ "camera": "in",
+ "seconds": 4,
+ "shot": {
+  "ratio": "16:9"
+ },
+ "cuts": [
+  {
+   "seconds": 4,
+   "motion": "act",
+   "camera": "in"
+  },
+  {
+   "seconds": 4,
+   "motion": "pose",
+   "camera": "orbit"
+  },
+  {
+   "seconds": 4,
+   "motion": "fabric",
+   "camera": "slider"
+  }
+ ],
+ "join": "still",
+ "tune": {
+  "wan22": {
+   "shift": 5.0,
+   "cfg": 3.2,
+   "steps_x": 1.15
+  },
+  "wan21": {
+   "cfg": 5.5
+  },
+  "ltxav": {
+   "cfg": 3.0
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "standard",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 2.0,
+   "mix": 0.5
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.8,
+   "color": 0.7
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 0.98,
+   "saturation": 0.92,
+   "bloom": 0.07,
+   "grain": 0.18,
+   "grain_size": 1.7
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

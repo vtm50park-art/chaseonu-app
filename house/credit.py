@@ -59,6 +59,18 @@ def estimate(cfg, server, group, tool, args) -> str:
     return f"약 {n:,.0f} 크레딧" if n else "모름"
 
 
+# 크롬으로 누를 때 크레딧이 나갈 수 있는 곳
+SITES = (("클링", r"(^|\.)(kling\.ai|klingai\.com)$"), ("탑뷰", r"(^|\.)topview\.ai$"), ("일레븐랩스", r"(^|\.)elevenlabs\.io$"), ("드롭샷", r"(^|\.)dropshot\.io$"), ("힉스필드", r"(^|\.)higgsfield\.ai$"), ("오픈아트", r"(^|\.)openart\.ai$"), ("수노", r"(^|\.)suno\.com$"), ("런웨이", r"(^|\.)runwayml\.com$"))
+PRESS = re.compile(r"생성|만들기|만들어|제작|렌더|합성|업\s*스케일|연장|다시\s*(뽑|만들|생성)|구매|결제|충전|구독|업그레이드|크레딧|실행|"
+                   r"\b(generat\w*|creat\w*|render\w*|upscal\w*|animat\w*|remix\w*|extend\w*|regenerat\w*|submit|run|buy|purchase|checkout|subscrib\w*|upgrade\w*|top\s?up|credits?|convert|dub)\b", re.I)
+
+
+def press(host, names, link=False, enter=False) -> str:
+    """크롬의 이 단추가 크레딧을 쓸 수 있으면 그 서비스 이름. 이름을 못 읽은 단추와 엔터도 그렇게 본다."""
+    who = next((k for k, rx in SITES if re.search(rx, str(host or "").lower())), "")
+    return who if who and (enter or PRESS.search(names) or not link and not re.search(r"[^\W\d_]", names)) else ""
+
+
 class Cards:
     def __init__(self, db, emit):
         self.db, self.emit, self.wait = db, emit, {}

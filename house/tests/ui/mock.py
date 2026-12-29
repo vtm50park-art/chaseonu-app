@@ -6,6 +6,9 @@
 말씀에 「크레딧」이 있으면 승인 카드, 「길게」가 있으면 오래 말하기, 「꾸며」가 있으면 꾸밈을 스스로 바꾼다."""
 import colorsys, hashlib, http.server, json, os, queue, random, re, struct, sys, threading, time, urllib.parse, zlib
 
+sys.dont_write_bytecode = True
+import mock_bench, mock_studio  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "..", "..", "static")
 L = threading.RLock()
@@ -14,7 +17,7 @@ LOG = {}
 CONVS, FILES, CARDS, JOBS, STOP, LOOKS, SETS = {}, {}, {}, {}, {}, [], []
 SUBS = {}          # 대화 번호(또는 "all") → [큐]
 GB = 1024 ** 3
-G["hello"] = {"done": "--met" in sys.argv, "name": "", "call_me": "", "tone": "", "traits": "", "about": ""}
+G["hello"] = {"done": "--met" in sys.argv, "name": "차선우", "call_me": "본부장님", "tone": "차분하게", "traits": "", "about": ""}
 LEARNED = [{"id": 1, "text": "표는 숫자 칸을 오른쪽에 맞춘다.", "kind": "way", "source": "owner", "time": 1766900000}, {"id": 2, "text": "새벽빛과 젖은 바닥이 있는 장면을 좋아하신다. 사람보다 공간이 먼저 보이는 구도를 고르신다.", "kind": "taste", "source": "self", "time": 1766980000}, {"id": 3, "text": "글을 고칠 때는 고친 곳만 먼저 보여 드린다.", "kind": "way", "source": "owner", "time": 1766800000}, {"id": 4, "text": "아침에는 짧은 답을, 밤에는 긴 이야기를 편하게 여기신다.", "kind": "taste", "source": "self", "time": 1766990000}, {"id": 5, "text": "조명 배치 모음.pdf", "kind": "folder", "path": "자료/조명 배치 모음.pdf", "state": "파일 1개 읽음", "source": "owner", "time": 1766700000}]
 SETTINGS = {"brains": [{"name": "큰두뇌 27B", "size": 16_400_000_000}, {"name": "날쌘두뇌 8B", "size": 4_900_000_000}, {"name": "글쟁이 12B 긴 이름을 가진 두뇌 IQ4_XS", "size": 7_100_000_000}], "brain": "큰두뇌 27B", "persona": "짧고 또렷하게 답한다.",
             "tools": [{"id": "web", "label": "웹 찾기", "on": True, "ok": True}, {"id": "pc", "label": "컴퓨터 손", "on": True, "ok": True}, {"id": "draw", "label": "그림 그리기", "on": True, "ok": True}, {"id": "video", "label": "영상 만들기", "on": False, "ok": True}, {"id": "files", "label": "파일 읽기", "on": True, "ok": False}]}
@@ -179,6 +182,9 @@ def answer(cid, text):
             put("text", "영상이 나왔습니다.")
         else:
             put("text", "만들지 않았습니다.")
+    elif "찍는 법" in text:       # 말로 촬영 설정을 바꾼다
+        emit("all", "studio", {"now": {"preset": "runway", "quality": "fast", "shot": {"framing": "knee", "lens": "135", "light": "night", "ratio": "9:16"}}})
+        put("text", "무릎 위, 135mm, 야간으로 맞춰 두었습니다.")
     elif "꾸며" in text:
         put("text", "방을 밤길로 바꿔 보겠습니다.\n\n")
         tool("look_set", "꾸밈 바꾸기", "밤길, 주황 불빛")
@@ -204,6 +210,10 @@ def answer(cid, text):
 
 
 pub = lambda c: {k: c[k] for k in ("id", "service", "what", "estimate", "state")}
+
+
+STUDIO = mock_studio.Studio(emit, FILES, art)
+BENCH = mock_bench.Bench(emit, FILES, png)
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -281,7 +291,7 @@ class H(http.server.BaseHTTPRequestHandler):
             f = os.path.normpath(os.path.join(STATIC, "index.html" if p == "/" else p[8:]))
             if not f.startswith(os.path.normpath(STATIC)) or not os.path.isfile(f):
                 return self.out({"error": "없습니다"}, 404)
-            t = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2"}.get(os.path.splitext(f)[1], "application/octet-stream")
+            t = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".webp": "image/webp"}.get(os.path.splitext(f)[1], "application/octet-stream")
             csp = [("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")]
             return self.out(open(f, "rb").read(), 200, t, csp)
         if p == "/api/state":
@@ -289,6 +299,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out({"setup": G["pw"] is not None, "login": on, **({"brain": {"name": SETTINGS["brain"], "ok": True}, "tools": SETTINGS["tools"], "title": G["look"]["name"]} if on else {})})
         if not self.me():
             return self.out({"ok": False, "error": "로그인해 주세요"}, 401)
+        if p.startswith(("/api/studio/", "/api/bench")):
+            r = (STUDIO if "studio" in p else BENCH).handle("GET", p, q, {})
+            return self.out(r if r is not None else {"error": "없습니다"}, 200 if r is not None else 404)
         if p.startswith("/media/"):
             return self.media(p[7:])
         if p == "/api/convs":
@@ -369,6 +382,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.enter() if d.get("password") == G["pw"] else self.out({"ok": False, "error": "비밀번호가 맞지 않습니다"}, 401)
         if not self.me():
             return self.out({"ok": False, "error": "로그인해 주세요"}, 401)
+        if p.startswith(("/api/studio/", "/api/bench")):
+            r = (STUDIO if "studio" in p else BENCH).handle(M, p, {}, d)
+            return self.out(r if r is not None else {"error": "없습니다"}, 200 if r is not None else 404)
         if p == "/api/logout":
             G["sess"].clear()
             return self.out({"ok": True})
@@ -397,6 +413,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 c["title"] = d["title"]
             if M == "DELETE":
                 CONVS.pop(c["id"])
+            return self.out({"ok": True})
+        if p.startswith("/api/credit/s"):
+            (STUDIO if p[12:] in mock_studio.CARDS else BENCH).answer(p[12:], d["ok"])
             return self.out({"ok": True})
         m = re.match(r"/api/credit/(\d+)$", p)
         if m:

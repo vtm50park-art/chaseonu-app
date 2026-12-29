@@ -83,11 +83,10 @@
     "browser_profile_dir": "C:/chaseonu-house/browser-profile",
     "browser_shots_dir": "C:/chaseonu-house/browser-shots",
     "browser_download_dir": "C:/chaseonu-house/손/내려받음",
-    "browser_headless": false,
     "browser_executable": "",
-    "browser_sandbox": true,
+    "browser_args": [],
+    "browser_link_port": 0,
     "browser_shots_keep": 200,
-    "browser_shots_hours": 72,
     "result_max_chars": 8000
   },
   "connectors": {

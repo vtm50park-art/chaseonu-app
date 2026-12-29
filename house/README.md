@@ -32,11 +32,13 @@ powershell -ExecutionPolicy Bypass -File house\start.ps1
 | `heads.py` `flows.py` `fit.py` `draw.py` | 파일 머리로 종류 가리기, 계열마다 작업 틀, 끼워 보고 그려 보기 |
 | `engine.py` `slots.py` | 두뇌와 그림 엔진, 자리와 한 벌 |
 | `look.py` `learn.py` `persona.md` | 꾸밈, 배운 것, 바탕 성격 글 |
+| `chrome.py` `chrome_hand.py` `chrome_page.js` `chrome_ext/` | 전용 크롬 잇기, 보고 누르는 손, 화면마다 올리는 눈, 크롬에 넣는 확장 |
+| `small.py` | 줄인 그림 |
 | `kids.py` `credit.py` | 아이 지키는 줄, 유료 크레딧 카드 |
 | `store.py` `conf.py` | 저장, 설정 · 가리기 · 기록 |
 | `static/` | 화면 |
 
-파이썬 3.11 이상, 표준 라이브러리만. 크롬 손만 `playwright` 를 쓴다.
+파이썬 3.11 이상, 표준 라이브러리만 쓴다.
 
 ## 빠르기
 - 앞부분(성격 · 도구 설명)은 늘 같은 글자, 시각과 배운 것은 맨 뒤. 두뇌가 앞을 다시 읽지 않는다.

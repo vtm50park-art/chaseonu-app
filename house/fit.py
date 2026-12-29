@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """끼우기 — 모자란 짝을 받고, 작은 그림 한 장(영상은 몇 장짜리)을 실제로 뽑아 본 뒤에만 자리를 바꾼다. 안 되면 앞 모델이 그대로 있다.
 
-길은 셋: ① 계열의 작업 틀(flows.py) ② 모델 페이지의 예시 틀이나 예시 그림에 든 틀 ③ 주인이 종류를 직접 고르기.
+길은 셋: ① 계열의 작업 틀(flows.py) ② 모델 페이지의 예시 틀이나 예시 그림에 든 틀 ③ 본부장님이 종류를 직접 고르기.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import kids
 
 ms, mark, li = conf.old("model_slot"), conf.old("child_mark"), conf.old("lora_info")
 LAND = {"image": ("image_real", "image_art", "image_person"), "video": ("video",), "lora": ("loras",), "brain": ("brain", "eye"), "upscale": ("upscale",)}
-FAMILIES = ("SD 1.5", "SDXL 계열", "SD 3", "Flux 1", "Flux 2 Dev", "Flux 2 Klein", "Qwen-Image", "Z-Image", "Chroma", "Lumina 2", "HiDream", "AuraFlow", "Anima", "Wan", "LTX", "Hunyuan 영상", "Mochi")
+FAMILIES = ("SD 1.5", "SDXL 계열", "SD 3", "Flux 1", "Flux 2 Dev", "Flux 2 Klein", "Qwen-Image", "Z-Image", "Chroma", "Lumina 2", "HiDream", "AuraFlow", "Anima", "PixArt", "Wan", "LTX", "Hunyuan 영상", "Mochi")
 
 
 class Fit:
@@ -32,7 +32,7 @@ class Fit:
         return sorted(os.path.relpath(os.path.join(r, n), root).replace("\\", "/") for r, _d, fs in os.walk(root, followlinks=True) for n in fs if n.lower().endswith(li_exts)) if os.path.isdir(root) else []
 
     def entry(self, x) -> dict:
-        """작업 틀을 짤 때 보는 줄. 주인이 고른 종류가 있으면 그것이 먼저다."""
+        """작업 틀을 짤 때 보는 줄. 본부장님이 고른 종류가 있으면 그것이 먼저다."""
         t, m = heads.look(x["path"]), self._meta(x["id"])
         return {"name": x["key"].split("/", 1)[1], "folder": "checkpoints" if x["folder"] == "checkpoints" else "diffusion_models", "family": m.get("family_set") or t["family"], "sub": t["sub"], "whole": t["whole"] or x["folder"] == "checkpoints" and not t["known"],
                 "size": x["size"], "known": t["known"] or bool(m.get("family_set"))}
@@ -291,7 +291,7 @@ class Fit:
             return
 
     def take_flow(self, i, data: bytes) -> str:
-        """주인이 준 작업 틀(json · 그림)을 이 모델의 틀로. 그려 보고 되면 끼운다."""
+        """본부장님이 준 작업 틀(json · 그림)을 이 모델의 틀로. 그려 보고 되면 끼운다."""
         x = self.pick(i)
         try:
             o = flows.from_png(data) if data[:4] == b"\x89PNG" else json.loads(data)
@@ -317,7 +317,7 @@ class Fit:
 
     # ---------------------------------------------------------------- 종류 직접 고르기 · LoRA 짝
     def set_kind(self, x, kind="", family="") -> dict:
-        """주인이 고른 종류. 폴더가 다르면 그 자리로 옮긴다."""
+        """본부장님이 고른 종류. 폴더가 다르면 그 자리로 옮긴다."""
         from sites import DIR
         if kind and kind not in DIR:
             raise self.Say("고를 수 있는 종류: " + ", ".join(DIR))

@@ -8,7 +8,7 @@ import re
 import store
 
 FIRST = {"theme": "dark", "accent": "#c8a45c", "bg": {"kind": "none", "url": "", "dim": 0.5, "blur": 0}, "font": "", "scale": 1, "density": "normal", "radius": 14, "motion": True,
-         "name": "", "avatar": "", "greeting": "", "layout": "", "css": ""}
+         "name": "차선우", "avatar": "", "face": "small", "greeting": "", "layout": "", "css": ""}
 _OUT = re.compile(r"(?i)(?:https?|ftp|wss?|file|blob|javascript|vbscript)\s*:[^\s\"')]*|//[^\s\"')]*")
 _IN = re.compile(r"(?i)^(?:/(?:media|static)/[\w./%\-]+|data:image/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+|#[\w-]+)$")
 
@@ -60,6 +60,9 @@ def clean(new: dict, resolve) -> dict:
                         v[x] = max(0.0, min(1.0 if x == "dim" else 80.0, float(v[x])))
                     except (TypeError, ValueError):
                         v.pop(x)
+        elif k == "face":      # 차선우 얼굴이 화면에 얼마나 보이나
+            if v not in ("small", "hide", "big"):
+                continue
         elif k == "avatar":
             v = resolve(str(v)) if v else ""
         elif k in ("scale", "radius"):

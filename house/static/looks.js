@@ -1,5 +1,6 @@
 window.HOUSE_LOOKS = {
-  "default": {"theme":"lobby","accent":"","bg":{"kind":"scene","url":"","dim":0.1,"blur":0},"font":"pretendard","scale":1,"density":"normal","radius":14,"motion":"full","name":"","avatar":"","greeting":"","layout":"side","css":""},
+  "who": {"name":"차선우","call":"본부장님","face":"/static/face/face-192.png","full":"/static/face/full.webp"},
+  "default": {"theme":"lobby","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1,"density":"normal","radius":14,"motion":"full","name":"차선우","avatar":"","greeting":"","layout":"side","css":""},
   "themes": {
     "lobby":   {"label":"로비","light":false,"bg":"#0c0e11","side":"#090b0d","up":"#15181c","up2":"#1e2227","line":"#292e34","line2":"#40474f","ink":"#efece6","dim":"#aeb0b2","accent":"#d3a86c","scene":"lobby"},
     "day":     {"label":"한낮","light":true,"bg":"#eff1f3","side":"#e5e8eb","up":"#ffffff","up2":"#dfe3e7","line":"#d2d7dc","line2":"#aab1b9","ink":"#14171b","dim":"#4d535b","accent":"#8a5a1c","scene":"day"},
@@ -15,10 +16,10 @@ window.HOUSE_LOOKS = {
   "motion": {"off":"없이","calm":"잔잔하게","full":"부드럽게"},
   "layout": {"side":"왼쪽 목록","right":"오른쪽 목록","wide":"목록 숨김"},
   "presets": [
-    {"id":"p-lobby","name":"로비","look":{"theme":"lobby","accent":"","bg":{"kind":"scene","url":"","dim":0.1,"blur":0},"font":"pretendard","scale":1,"density":"normal","radius":14,"motion":"full","layout":"side"}},
+    {"id":"p-lobby","name":"로비","look":{"theme":"lobby","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1,"density":"normal","radius":14,"motion":"full","layout":"side"}},
     {"id":"p-drive","name":"밤길","look":{"theme":"drive","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1,"density":"normal","radius":22,"motion":"full","layout":"wide"}},
     {"id":"p-gallery","name":"화랑","look":{"theme":"gallery","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1.05,"density":"wide","radius":0,"motion":"calm","layout":"side"}},
-    {"id":"p-garden","name":"온실","look":{"theme":"garden","accent":"","bg":{"kind":"scene","url":"","dim":0.05,"blur":0},"font":"pretendard","scale":1,"density":"wide","radius":26,"motion":"calm","layout":"right"}},
+    {"id":"p-garden","name":"온실","look":{"theme":"garden","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"pretendard","scale":1,"density":"wide","radius":26,"motion":"calm","layout":"right"}},
     {"id":"p-theatre","name":"극장","look":{"theme":"theatre","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"serif","scale":1.08,"density":"normal","radius":6,"motion":"full","layout":"wide"}},
     {"id":"p-drafting","name":"설계실","look":{"theme":"drafting","accent":"","bg":{"kind":"scene","url":"","dim":0,"blur":0},"font":"mono","scale":0.94,"density":"tight","radius":2,"motion":"off","layout":"side"}}
   ]

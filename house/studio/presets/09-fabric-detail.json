@@ -1,0 +1,91 @@
+{
+ "v": 1,
+ "id": "09-fabric-detail",
+ "name": "FABRIC & PRODUCT DETAIL",
+ "say": "의상 소재 및 제품 디테일 촬영",
+ "kind": "product",
+ "quality": "standard",
+ "text": {
+  "scene": "A product detail photograph for a clothing catalogue, macro lens on a copy stand, raking side light that reveals the weave, no person in the frame",
+  "near": "individual fibres, twist of the yarn, stitch holes and thread tension, tiny lint, soft creases, each material reflecting light its own way: satin in long streaks, wool absorbing, leather in small broken highlights",
+  "far": "true material, true stitching, true colour of the product"
+ },
+ "tags": "macro product photography, fabric weave, stitching detail, fibers, raking light, material texture, catalogue photo, no person",
+ "avoid": "face, person, hands, plastic look, blurry weave, melted stitches, fake logo",
+ "shot": {
+  "framing": "detail",
+  "facing": "front",
+  "angle": "high",
+  "lens": "135",
+  "light": "studio",
+  "ratio": "1:1"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 3.2,
+   "steps_x": 1.2
+  },
+  "Flux 2 Dev": {
+   "guidance": 3.8
+  },
+  "SDXL 계열": {
+   "cfg": 6.0,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "steps_x": 1.2
+  },
+  "SD 1.5": {
+   "cfg": 7.0
+  },
+  "Qwen-Image": {
+   "cfg": 3.8,
+   "steps_x": 1.1
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.6,
+   "denoise": 0.36
+  },
+  "face": {
+   "on": "never",
+   "denoise": 0,
+   "pad": 0,
+   "most": 0
+  },
+  "hands": {
+   "on": "never",
+   "denoise": 0,
+   "pad": 0,
+   "most": 0
+  },
+  "upscale": {
+   "on": "standard",
+   "scale": 2.0,
+   "mix": 0.7
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.0,
+   "contrast": 1.03,
+   "saturation": 1.0,
+   "warmth": 0.0,
+   "bloom": 0.0,
+   "grain": 0.0,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "detail",
+   0.6
+  ],
+  [
+   "cloth",
+   0.4
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

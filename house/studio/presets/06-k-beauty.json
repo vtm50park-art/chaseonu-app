@@ -1,0 +1,92 @@
+{
+ "v": 1,
+ "id": "06-k-beauty",
+ "name": "K-BEAUTY PORTRAIT",
+ "say": "한국인 뷰티 및 화장품 광고 촬영",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A Korean cosmetics campaign photograph, adult Korean model, clean pale background, large diffused key light with white fill, accurate skin colour",
+  "near": "healthy luminous Korean skin that is still skin: pores on the cheeks and nose, soft down hair along the jaw, dewy highlights only on the high points, thin natural brows, lip texture lines, clear layered iris with a soft ring of catchlight",
+  "far": "clean luminous natural skin, simple styling, soft pale backdrop"
+ },
+ "tags": "korean beauty advertisement, adult korean model, dewy natural skin, visible pores, soft down hair, natural brows, lip texture, clean pale background, soft diffused light",
+ "avoid": "heavy contour, porcelain skin, pore-less skin, enlarged eyes, v-line face filter",
+ "shot": {
+  "framing": "close",
+  "facing": "front",
+  "angle": "eye",
+  "lens": "85",
+  "light": "studio",
+  "ratio": "4:5"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 2.0
+  },
+  "Flux 2 Dev": {
+   "guidance": 2.6
+  },
+  "SDXL 계열": {
+   "cfg": 3.8,
+   "sampler": "dpmpp_2m_sde",
+   "scheduler": "karras",
+   "steps_x": 1.1
+  },
+  "SD 1.5": {
+   "cfg": 5.0
+  },
+  "Qwen-Image": {
+   "cfg": 2.6
+  },
+  "Z-Image": {
+   "steps_x": 1.1
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "standard",
+   "scale": 1.5,
+   "denoise": 0.24
+  },
+  "face": {
+   "on": "master",
+   "denoise": 0.2,
+   "pad": 0.35,
+   "most": 1
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.32,
+   "pad": 0.45,
+   "most": 2
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 2.2,
+   "mix": 0.4
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.15,
+   "contrast": 0.97,
+   "saturation": 0.97,
+   "warmth": 0.03,
+   "bloom": 0.03,
+   "grain": 0.09,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "skin",
+   0.55
+  ],
+  [
+   "person",
+   0.4
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

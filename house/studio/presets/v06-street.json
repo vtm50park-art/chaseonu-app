@@ -1,0 +1,72 @@
+{
+ "v": 1,
+ "id": "v06-street",
+ "name": "STREET WALK",
+ "say": "스트리트 패션",
+ "kind": "person",
+ "quality": "standard",
+ "still": "08-street-fashion",
+ "look": "A person in street fashion on a city pavement in daylight",
+ "motion": "street",
+ "camera": "hand",
+ "seconds": 5,
+ "shot": {
+  "ratio": "9:16"
+ },
+ "cuts": [
+  {
+   "seconds": 5,
+   "motion": "street",
+   "camera": "follow"
+  },
+  {
+   "seconds": 4,
+   "motion": "turn",
+   "camera": "hand"
+  }
+ ],
+ "join": "last",
+ "tune": {
+  "wan22": {
+   "shift": 5.5,
+   "cfg": 3.4
+  },
+  "wan21": {
+   "cfg": 5.2
+  },
+  "ltxav": {
+   "cfg": 3.0
+  }
+ },
+ "stages": {
+  "smooth": {
+   "on": "standard",
+   "times": 2
+  },
+  "enlarge": {
+   "on": "master",
+   "scale": 1.5,
+   "mix": 0.5
+  },
+  "steady": {
+   "on": "master",
+   "strength": 0.4,
+   "color": 0.4
+  },
+  "finish": {
+   "on": "standard",
+   "contrast": 1.0,
+   "saturation": 0.97,
+   "bloom": 0.02,
+   "grain": 0.14,
+   "grain_size": 1.4
+  }
+ },
+ "lora_kinds": [
+  [
+   "motion",
+   0.7
+  ]
+ ],
+ "for": "video"
+}

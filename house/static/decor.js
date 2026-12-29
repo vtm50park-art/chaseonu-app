@@ -1,7 +1,7 @@
 // 인테리어. 바꾸면 그 자리에서 보이고, 잠깐 뒤 집에 저장된다.
 import { icon } from './icons.js';
 import { esc } from './md.js';
-import { $, el, api, arr, toast, upload, kindOf, menu } from './ui.js';
+import { small, $, el, api, arr, toast, upload, kindOf, menu } from './ui.js';
 const box = $('decor'), DATA = houseLook.data, app = $('app');
 let saved = [], past = [], shown = false, t = 0, mark = null, sending = 0;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -20,7 +20,7 @@ async function load() { try { const l = await api('/api/look'); if (l && Object.
 addEventListener('house:saidlook', e => { const l = e.detail; if (sending > 0 || !l || same(houseLook.clean(l), houseLook.get())) return; past.push(houseLook.get()); houseLook.set({ ...houseLook.get(), ...l }); paint(); });
 
 const thumb = l => { const th = DATA.themes[l.theme === 'system' ? 'lobby' : l.theme] || DATA.themes.lobby, b = l.bg || {}; const src = (b.kind === 'image' || b.kind === 'scene') && b.url ? b.url : `/static/scenes/${th.scene}.svg`; return { src: /^\/(?!\/)/.test(src) ? src : '', acc: l.accent || th.accent, bg: th.bg, ink: th.ink }; };
-const card = (name, l, cur) => { const x = thumb(l), n = el(`<button class="suit" aria-pressed="${cur}"><span class="shot">${x.src && l.bg.kind !== 'none' && l.bg.kind !== 'color' ? `<img src="${esc(x.src)}" alt="" loading="lazy">` : ''}<u></u></span><b>${esc(name)}</b></button>`); n.querySelector('.shot').style.background = x.bg; n.querySelector('u').style.background = x.acc; return n; };
+const card = (name, l, cur) => { const x = thumb(l), n = el(`<button class="suit" aria-pressed="${cur}"><span class="shot">${x.src && l.bg.kind !== 'none' && l.bg.kind !== 'color' ? (x.src.startsWith('/static/scenes/') ? houseLook.pic(x.src.slice(15, -4), '220px') : `<img src="${esc(small(x.src, 220))}" alt="" loading="lazy">`) : ''}<u></u></span><b>${esc(name)}</b></button>`); n.querySelector('.shot').style.background = x.bg; n.querySelector('u').style.background = x.acc; return n; };
 const presetOf = l => DATA.presets.find(p => p.look.theme === l.theme && p.look.font === l.font && p.look.radius === l.radius && p.look.density === l.density && p.look.layout === l.layout && !l.accent && l.bg.kind === 'scene' && !l.bg.url);
 
 function build() {
@@ -35,7 +35,7 @@ function build() {
   <section><h3>글꼴</h3><div class="fonts" role="radiogroup" aria-label="글꼴">${Object.entries(DATA.fonts).map(([k, v]) => `<button role="radio" data-font="${k}"><b>가나 Aa</b><span>${v}</span></button>`).join('')}</div></section>
   <section><h3>모양</h3>${bar('scale', '크기', .85, 1.35, .05)}${bar('radius', '모서리', 0, 32, 1)}</section>
   ${seg('density', DATA.density, '촘촘함')}${seg('motion', DATA.motion, '움직임')}${seg('layout', DATA.layout, '배치')}
-  <section><h3>주인공</h3><div class="who"><button class="ava" aria-label="얼굴 그림 바꾸기"></button><div><input class="field" data-t="name" aria-label="이름" placeholder="이름" maxlength="24"><input class="field" data-t="greeting" aria-label="첫인사" placeholder="첫인사" maxlength="80"></div></div><input type="file" accept="image/*" hidden></section>
+  <section><h3>주인공</h3><div class="who"><button class="ava" aria-label="얼굴 그림 바꾸기"></button><div><input class="field" data-t="name" aria-label="이름" placeholder="이름" maxlength="24"><input class="field" data-t="greeting" aria-label="첫인사" placeholder="첫인사" maxlength="80"></div></div><input type="file" accept="image/*" hidden><div class="seg" data-seg="face" role="radiogroup" aria-label="얼굴" style="margin-top:12px"><button role="radio" data-v="small">작게</button><button role="radio" data-v="hide">숨기기</button><button role="radio" data-v="big">크게</button></div></section>
   <section><h3>직접 손보기</h3><textarea class="area code-area" data-t="css" aria-label="꾸밈 글" rows="5" spellcheck="false" placeholder="CSS"></textarea></section></div>`;
   const q = s => box.querySelector(s), files = box.querySelectorAll('input[type=file]');
   q('[data-a=back]').onclick = back; q('[data-a=x]').onclick = () => { dispatchEvent(new Event('house:home')); };
@@ -45,10 +45,10 @@ function build() {
   const own = q('.own input'); own.oninput = () => change({ accent: own.value }, false); own.onchange = endDrag;
   const B = q('[data-s=backs]'); const bk = (key, label, inner, run) => { const n = el(`<button data-back="${key}">${inner}<span>${label}</span></button>`); n.onclick = run; B.append(n); };
   bk('none', '민무늬', '<i></i>', () => change({ bg: { kind: 'none', url: '' } }));
-  Object.entries(DATA.scenes).forEach(([k, v]) => bk(k, v, `<img src="/static/scenes/${k}.svg" alt="" loading="lazy">`, () => change({ bg: { kind: 'scene', url: `/static/scenes/${k}.svg` } })));
+  Object.entries(DATA.scenes).filter(([k]) => k !== 'day' || houseLook.own('day')).forEach(([k, v]) => bk(k, v, houseLook.pic(k, '180px'), () => change({ bg: { kind: 'scene', url: `/static/scenes/${k}.svg` } })));
   bk('own', '내 그림·영상', icon('plus'), () => files[0].click());
   files[0].onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const r = await upload(f, f.name); change({ bg: { kind: kindOf(r.url, r.kind) === 'video' || /^video/.test(f.type) ? 'video' : 'image', url: r.url } }); } catch (x) { toast(x.message); } };
-  q('.ava').onclick = e => houseLook.get().avatar ? menu(e.currentTarget, [['image', '다른 그림', () => files[1].click()], ['close', '빼기', () => change({ avatar: '' })]]) : files[1].click();
+  q('.ava').onclick = e => houseLook.get().avatar ? menu(e.currentTarget, [['image', '다른 그림', () => files[1].click()], ['person', '처음 얼굴로', () => change({ avatar: '' })]]) : files[1].click();
   files[1].onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const r = await upload(f, f.name); change({ avatar: r.url }); } catch (x) { toast(x.message); } };
   box.querySelectorAll('[data-r]').forEach(r => { r.oninput = () => { const v = +r.value, k = r.dataset.r; change(k === 'dim' || k === 'blur' ? { bg: { [k]: v } } : { [k]: v }, false); }; r.onchange = endDrag; });
   box.querySelectorAll('[data-seg]').forEach(s => { s.onclick = e => { const v = e.target.dataset.v; if (v) { if (s.dataset.seg === 'layout') try { localStorage.removeItem('house.side'); } catch (x) {} change({ [s.dataset.seg]: v }); } }; });
@@ -64,13 +64,13 @@ async function mine() {
 function paint() {
   if (!box.firstChild) return; const l = houseLook.get(), q = s => box.querySelector(s), chk = (s, k, v) => box.querySelectorAll(s).forEach(b => b.setAttribute('aria-checked', b.dataset[k] === v));
   q('[data-a=back]').disabled = !past.length; const cur = presetOf(l); box.querySelectorAll('[data-s=presets] .suit').forEach(b => b.setAttribute('aria-pressed', !!cur && b.dataset.id === cur.id));
-  chk('[data-tone]', 'tone', l.theme); chk('[data-font]', 'font', l.font); ['density', 'motion', 'layout'].forEach(k => chk(`[data-seg=${k}] button`, 'v', l[k]));
+  chk('[data-tone]', 'tone', l.theme); chk('[data-font]', 'font', l.font); ['density', 'motion', 'layout', 'face'].forEach(k => chk(`[data-seg=${k}] button`, 'v', l[k]));
   const base = (DATA.themes[l.theme] || DATA.themes.lobby).accent; box.querySelectorAll('[data-acc]').forEach(b => { b.style.background = b.dataset.acc || base; b.setAttribute('aria-pressed', b.dataset.acc === l.accent); });
   if (document.activeElement !== q('.own input')) q('.own input').value = l.accent || base;
   const bk = l.bg.kind === 'scene' ? (l.bg.url.match(/([a-z]+)\.svg/) || [])[1] || (DATA.themes[l.theme] || DATA.themes.lobby).scene : l.bg.kind === 'image' || l.bg.kind === 'video' ? 'own' : 'none'; box.querySelectorAll('[data-back]').forEach(b => b.setAttribute('aria-pressed', b.dataset.back === bk));
   box.querySelectorAll('[data-r]').forEach(r => { const k = r.dataset.r, v = k === 'dim' || k === 'blur' ? l.bg[k] : l[k]; if (document.activeElement !== r) r.value = v; r.style.setProperty('--p', (v - r.min) / (r.max - r.min) * 100 + '%'); r.nextElementSibling.textContent = k === 'dim' || k === 'scale' ? Math.round(v * 100) + '%' : Math.round(v); });
   box.querySelectorAll('[data-t]').forEach(i => { if (document.activeElement !== i) i.value = l[i.dataset.t]; });
-  const a = q('.ava'); a.innerHTML = l.avatar ? `<img src="${esc(l.avatar)}" alt="">` : icon('person');
+  const a = q('.ava'); a.innerHTML = l.avatar ? `<img src="${esc(l.avatar)}" alt="">` : `<img src="${houseLook.data.who.face}" alt="">`;
 }
 export const Decor = {
   load, change, keep: () => { clearTimeout(t); return send(); }, savedName: null,

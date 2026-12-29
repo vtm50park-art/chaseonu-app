@@ -1,0 +1,93 @@
+{
+ "v": 1,
+ "id": "04-iphone-snap",
+ "name": "IPHONE NATURAL SNAP",
+ "say": "아이폰으로 자연스럽게 촬영한 일상 사진",
+ "kind": "person",
+ "quality": "standard",
+ "text": {
+  "scene": "A casual snapshot taken on a phone by a friend, slightly off-centre framing, deep focus, mixed indoor white balance, tiny motion blur, no styling",
+  "near": "bare everyday skin, slight shine on the nose, real uneven tone, messy hair, eyes caught mid-blink of a laugh",
+  "far": "ordinary clothes with real creases, unposed body language, everyday clutter in the background"
+ },
+ "tags": "casual smartphone photo, candid snapshot, amateur framing, deep focus, natural imperfect skin, everyday background, slight motion blur",
+ "avoid": "professional lighting, bokeh, studio, posed, cinematic, color grading",
+ "shot": {
+  "framing": "half",
+  "facing": "front",
+  "angle": "high",
+  "lens": "24",
+  "light": "natural",
+  "ratio": "3:4"
+ },
+ "tune": {
+  "Flux 1": {
+   "guidance": 1.8,
+   "sampler": "deis"
+  },
+  "Flux 2 Dev": {
+   "guidance": 2.4
+  },
+  "SDXL 계열": {
+   "cfg": 3.5,
+   "sampler": "dpmpp_2m_sde",
+   "scheduler": "karras"
+  },
+  "SD 1.5": {
+   "cfg": 4.5
+  },
+  "Qwen-Image": {
+   "cfg": 2.4
+  },
+  "Z-Image": {},
+  "Chroma": {
+   "cfg": 2.6
+  }
+ },
+ "stages": {
+  "refine": {
+   "on": "master",
+   "scale": 1.25,
+   "denoise": 0.22
+  },
+  "face": {
+   "on": "master",
+   "denoise": 0.2,
+   "pad": 0.6,
+   "most": 3
+  },
+  "hands": {
+   "on": "standard",
+   "denoise": 0.34,
+   "pad": 0.5,
+   "most": 3
+  },
+  "upscale": {
+   "on": "master",
+   "scale": 1.6,
+   "mix": 0.35
+  },
+  "finish": {
+   "on": "fast",
+   "soft": 0.05,
+   "contrast": 1.0,
+   "saturation": 1.0,
+   "warmth": 0.08,
+   "bloom": 0.0,
+   "grain": 0.07,
+   "grain_size": 1.0
+  }
+ },
+ "lora_kinds": [
+  [
+   "style",
+   0.6
+  ],
+  [
+   "skin",
+   0.3
+  ]
+ ],
+ "pose": {},
+ "for": "image"
+}

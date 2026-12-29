@@ -58,7 +58,7 @@ C = `{id, service, what, estimate, state:"wait"|"ok"|"no"}`
 ## 인테리어
 | 길 | 하는 일 |
 |---|---|
-| GET/PUT /api/look | `{theme,accent,bg:{kind,url,dim,blur},font,scale,density,radius,motion,name,avatar,greeting,layout,css}` 바꾸면 모든 창에 바로 |
+| GET/PUT /api/look | `{theme,accent,bg:{kind,url,dim,blur},font,scale,density,radius,motion,name,avatar,face,greeting,layout,css}`(face = small · hide · big) 바꾸면 모든 창에 바로 |
 | GET/POST /api/looks · POST /api/looks/{id}/use | 꾸밈 저장·불러오기·되돌리기 |
 
 - 두뇌 도구 `look_get` `look_set`: 「방을 더 어둡고 웅장하게」라고 말하면 차선우가 스스로 바꾼다. 배경 그림도 스스로 그려 건다.
@@ -68,11 +68,11 @@ C = `{id, service, what, estimate, state:"wait"|"ok"|"no"}`
 ---
 # 셋째 장 — 첫 만남과 가르치기
 
-집은 비어 있는 채로 시작한다. 이름 · 성격 · 말투 · 부르는 말은 주인이 정한다. 옛 대화나 옛 기억을 불러오는 단추는 없다.
+비서는 처음부터 「차선우」이고 「본부장님」이라 부른다(성격은 persona.md 가 다 담는다). 새로 시작하는 것은 대화와 배운 것뿐이다. 옛 대화나 옛 기억을 불러오는 단추는 없다.
 
 | 길 | 하는 일 |
 |---|---|
-| GET/PUT /api/hello | `{done,name,call_me,tone,traits,about}` 모두 글. 한 칸이라도 적으면 done 이 된다. `{done:true}` 만 보내면 건너뛰기 |
+| GET/PUT /api/hello | `{done,name,call_me,tone,traits,about}` 모두 글. 처음 값: name 「차선우」, call_me 「본부장님」, 나머지는 빈 글, done false. 첫 인사를 보인 뒤 `{done:true}`. 화면의 부름말은 늘 call_me |
 | GET /api/learned | 배운 것 전부 `[{id,kind,label,text,source:"owner"|"self",from,path,state,files,time}]` 저절로 배운 것도 같이 보인다 |
 | POST /api/learned | `{text,kind}` 말로 · `{path}` 이 PC 의 폴더나 파일 · `{file:fileId}` 화면에서 올린 자료 → `{ok,item}` |
 | PATCH·DELETE /api/learned/{id} | 고치기 · 지우기. 지우면 다음 말씀부터 쓰이지 않는다 |
@@ -101,5 +101,27 @@ C = `{id, service, what, estimate, state:"wait"|"ok"|"no"}`
 - 대화 흐름(SSE)에 `progress {id,name,summary}`(도구가 도는 동안) · `note {id,text}` · `title`. 전체 흐름에 `brain` `slots` `sets` `shelf` `learned` `hello`.
 - 흐름은 끊겼다 이어도 빠지지 않는다: Last-Event-ID 또는 `?after=`.
 
+## 크롬
+| 길 | 하는 일 |
+|---|---|
+| GET /api/chrome · POST /api/chrome | `{on, folder, put}` on = 이어짐, put = 확장이 들어 있음, folder = 크롬에 넣을 폴더. POST 는 지금 열어 잇기 |
+| GET /api/human | 사람인지 묻는 자리 `[{id,conv,say,title,w,h,shot,done}]` |
+| GET /api/human/{id}/shot | 그 부분의 지금 그림(jpeg, 두 배 크기). 1초에 한 번쯤 다시 부르면 살아 움직인다 |
+| POST /api/human/{id} | 누르신 자리를 그 창으로: `{x,y}` 누르기 · `{x,y,x2,y2}` 끌기 · `{text}` · `{key}` · `{skip:true}` 그냥 이어 가기. 자리는 그림 안에서 0~1 |
+
+- 흐름(전체와 그 대화 둘 다): `human {human:{…}}` 뜸·자리 바뀜, `human {human:{id,done:true}}` 끝남 → 하던 일이 저절로 이어진다. `chrome {on,…}` 이어짐이 바뀔 때. state 에도 `chrome` 과 `human` 이 있다.
+
+## 그림을 빠르게
+- `GET /media/{이름}?w=<폭>` 과 `GET /api/store/thumb?url=&w=`(안 적으면 640): 줄인 WebP. 처음 한 번은 원본이 `no-store` 로 나가고, 다음부터 줄인 것이 나간다. 폭은 96 160 240 320 480 640 800 960 1280 1600 1920 2560 가운데 바로 위로 맞춘다.
+- 이름에 지문이 든 정적 파일(`이름.3f9ac21b.avif` · `이름-3f9ac21b.webp`, 16진수 8자 이상)은 오래 저장된다. 글 파일은 gzip.
+
+## 방 붙이기 (사진관 · 작업대 · 책상)
+`house/<studio|bench|desk>/wire.py` 에 `attach(app)` 하나. 돌려주는 것 `{routes, tools, close}` 는 모두 없어도 된다.
+- `routes = {"studio": fn}` : `/api/studio/...` 이 `fn(web, how, rest, query, body)` 로 온다(로그인과 X-House 는 이미 본 뒤). dict·list 를 돌려주면 JSON, `None` 이면 404, 스스로 보냈으면 `True`. 못 한 일은 `sites.Say("한 줄")`.
+- `tools(add, obj)` : `add(이름, 화면 이름, 설명, obj([꼭 있어야 하는 칸], 칸=꼴), fn(args, turn), group="studio")`. `fn` 은 글이나 `{ok,text,summary,media,files,see}`. `turn["tell"](글)` = 진행, `turn["stop"]` = 멈춤.
+- `close()` : 집을 끌 때.
+- 우리 화면 안 네모(iframe)에서 열 쪽은 `return web.play(html)`: 우리 화면만 담을 수 있고 바깥 주소는 부르지 못한다. 파일은 `web._send(자리, 종류, [])`.
+- 쓸 수 있는 것: `app.db app.eng app.shop app.slots app.files app.cards app.bus.emit(방, 이름, 값) app.log`, 그리고 `flows` `draw`.
+
 ## 아이 지키는 줄
-말씀 · 도구에 넘기는 글 · 프롬프트 · 창고 찾기와 받기 · 끼우기 · 붙여 넣은 주소 · 워크플로 · 가르치기 · 새 도구 · 바깥 유료 도구에 같은 줄이 걸려 있다. 끄는 칸은 없다. 걸리면 「그런 건 안 보입니다.」 한 줄, 찾기에서는 아예 보이지 않는다.
+말씀 · 도구에 넘기는 글 · 프롬프트 · 창고 찾기와 받기 · 끼우기 · 붙여 넣은 주소 · 워크플로 · 가르치기 · 새 도구 · 바깥 유료 도구 · 크롬으로 열고 넣고 받는 것에 같은 줄이 걸려 있다. 끄는 칸은 없다. 걸리면 「그런 건 안 보입니다.」 한 줄, 찾기에서는 아예 보이지 않는다.
