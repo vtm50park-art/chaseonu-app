@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp
 import comfy_image as ci  # noqa: E402
 import lora_info  # noqa: E402
 import model_find as mf  # noqa: E402
+import slot_workflow as sw  # noqa: E402
 import model_slot as ms  # noqa: E402
 import video_flow as vf  # noqa: E402
 
@@ -252,10 +253,7 @@ class SlotPick:
 
     # ---------------- 그릴 수 있나(결정 56) ----------------
     def ask_node(self, comfy):
-        def ask(cls):
-            st, raw = comfy.req("GET", "/object_info/" + cls)
-            return json.loads(raw.decode("utf-8") or "{}").get(cls) if st == 200 else None
-        return ask
+        return sw.reader(comfy)
 
     def check(self, kind, e) -> dict:
         """목록의 한 줄로 지금 그릴 수 있나 → {ok: True · False · None(아직 확인 못 함), why, need, node}. 그리지는 않는다."""
@@ -285,7 +283,7 @@ class SlotPick:
             return out(False, str(no), node=no.node) if no else out(True)
         links: list = []
         try:
-            wf = ms.flow(e, names, "{{PROMPT}}", links, shelf.model_file)
+            wf = sw.image(e, names, "{{PROMPT}}", links, shelf.model_file)
             for nd in wf.values():      # 함께 쓰는 파일이 깨져 있나
                 for x, d in ms.LOADS.items():
                     n = nd["inputs"].get(x)
@@ -327,9 +325,7 @@ class SlotPick:
     @staticmethod
     def video_miss(e, names) -> list:
         """고르신 영상 모델과 한 벌인데 폴더에 없는 파일들(video_models.json 의 고정된 판 · 지문 그대로)."""
-        have = {}
-        for m in vf.set_files(e["set"]):
-            have.setdefault(m["folder"], names(m["folder"]) + (names("unet") if m["folder"] == "diffusion_models" else names("clip") if m["folder"] == "text_encoders" else []))
+        have = sw.video_inventory(names)
         lack = vf.find_files(have, [m["key"] for m in vf.set_files(e["set"])])[1]
         return [{"key": m["key"], "label": ms.stem(m["path"]), "file": vf.base_name(m["path"]), "folder": m["folder"], "size": m["bytes"], "sha256": m["sha256"], "url": f"https://huggingface.co/{m['repo']}/resolve/{m['revision']}/{m['path']}", "page": "https://huggingface.co/" + m["repo"], "gated": False}
                 for m in lack if m["key"] not in (e.get("swap") or {})]
@@ -338,12 +334,10 @@ class SlotPick:
     def video_flow(e, names) -> dict:
         """고르신 영상 모델로 실제로 넣을 흐름 그대로(첫 그림이 있는 짧은 한 편)."""
         keys = [m["key"] for m in vf.set_files(e["set"])]
-        have = {m["folder"]: names(m["folder"]) for m in vf.set_files(e["set"])}
-        wf = vf.build("best" if e["set"] == "best" else "fast", dict(vf.find_files(have, keys)[0], **e["swap"]), "a cat", "9:16", 1, 1, "x.png")[0]
-        for nd in wf.values():
-            if nd["class_type"] == "UNETLoader" and str(nd["inputs"].get("unet_name") or "").lower().endswith(".gguf"):
-                nd.update(class_type="UnetLoaderGGUF", inputs={"unet_name": nd["inputs"]["unet_name"]})
-        return ms.exact(wf, names)
+        have = sw.video_inventory(names)
+        files = dict(vf.find_files(have, keys)[0], **e["swap"])
+        return sw.video("best" if e["set"] == "best" else "fast", files,
+                        "a cat", "9:16", 1, 1, "x.png", names)[0]
 
     def marks(self, kind, items) -> dict:
         """목록의 줄마다 (됨 True · 안 됨 False · 확인 전 None, 까닭, 필요한 파일). 여기서는 잇거나 바꾸지 않고 보기만 한다."""
@@ -357,7 +351,7 @@ class SlotPick:
                 continue
             try:
                 links: list = []
-                wf = self.video_flow(e, names) if kind == "video" else ms.exact(ms.flow(e, names, "{{PROMPT}}", links, shelf.model_file), names)
+                wf = self.video_flow(e, names) if kind == "video" else ms.exact(sw.image(e, names, "{{PROMPT}}", links, shelf.model_file), names)
                 no = ms.refused(wf, memo, not (links or e.get("links")))
                 out[e["key"]] = (no is None, str(no or ""), [])
             except ms.Need as x:

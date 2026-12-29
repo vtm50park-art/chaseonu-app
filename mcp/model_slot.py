@@ -146,9 +146,11 @@ def look(name, path="") -> dict:
         fam = (lora_info.family_of_keys(head) if ks else "") or GGUF_ARCH.get(arch, "") or next((f for f, rx in _NAME if rx.search(n)), "") or by_name
         if fam.startswith("Flux 2") and by_name.startswith("Flux 2") and by_name != "Flux 2":
             fam = by_name
+    if ks and lora_info.folder_of(head) == "loras":
+        fam = "LoRA"
     if fam == "Qwen-Image" and _QWEN21.search(n):
         fam = "Qwen-Image 2.1"
-    if _VIDEO_NAME.search(n) and fam not in VIDEO_FAMS:
+    if _VIDEO_NAME.search(n) and fam != "LoRA" and fam not in VIDEO_FAMS:
         fam = "영상"
     sub = ""
     if fam == "Wan":
@@ -277,7 +279,8 @@ def inside(e) -> tuple:
         te = vae = True
     else:
         te, vae = (full if e.get(k) is None else e[k] for k in ("te", "vae"))
-        vae = vae or te and e["folder"] == "checkpoints"
+        if e["family"] not in ("SDXL 계열", "SD 1.5"):
+            vae = vae or te and e["folder"] == "checkpoints"
     return te, vae, "checkpoints" if te or vae else "diffusion_models"
 
 
@@ -311,6 +314,8 @@ def flow(e, have, mark, links=None, path_of=None) -> dict:
         if lack:
             raise Need(LACK + " · ".join(short(parts()[k]["ko"]) for k in lack), lack)
         return wf
+    if fam == "LoRA":
+        raise Need("LoRA는 단독 실행할 수 없습니다. 같은 계열의 기본 모델을 고르고 LoRA로 추가해 주세요")
     if fam == lora_info.UNKNOWN:
         raise Need(NO_FLOW + ". 어떤 모델인지 알 수 없는 파일이니 목록의 다른 모델을 골라 주세요")
     te, vae, home = inside(e)
@@ -320,9 +325,13 @@ def flow(e, have, mark, links=None, path_of=None) -> dict:
         return done(flux2_dev(e, need, te))
     if fam in ("SDXL 계열", "SD 1.5", "SD 2") and te:
         wf = image_flow.ckpt_flow(name, fam, mark)
+        if not vae and fam in ("SDXL 계열", "SD 1.5"):
+            decoder = need("sdxl_vae" if fam == "SDXL 계열" else "sd15_vae")
+            wf["9"] = {"class_type": "VAELoader", "inputs": {"vae_name": decoder}}
+            wf["6"]["inputs"]["vae"] = ["9", 0]
         if quick:      # 적은 단계로 줄여 만든 모델 — 보통 값으로 그리면 타 버린다
             wf["5"]["inputs"].update(steps=steps4, cfg=1.5 if steps4 == 8 else 1, sampler_name="euler", scheduler="sgm_uniform")
-        return wf
+        return done(wf)
     wf = {"4": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
           "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "cs", "images": ["6", 0]}}}
     k = {"seed": "{{SEED}}", "denoise": 1, "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0], "sampler_name": "euler", "scheduler": "simple"}

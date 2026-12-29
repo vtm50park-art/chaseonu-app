@@ -36,6 +36,7 @@ import _mcp_base as base  # noqa: E402
 import image_flow  # noqa: E402
 import video_flow as vf  # noqa: E402
 import child_mark  # noqa: E402  결정 46: 아래 watch 가 쓰는데 빠져 있어, 막을 때 까닭 글 대신 오류로 끝나던 것
+import slot_workflow as sw  # noqa: E402
 import model_slot  # noqa: E402  결정 46 영상 모델 칸
 from comfy_image import Comfy, Shelf, lora_wants, safe_comfy_name  # noqa: E402
 
@@ -166,14 +167,8 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
     # ---------- 받아 둔 모델 ----------
     def have() -> tuple:
         """(폴더 → 이름들, 볼 수 있었는가). 엔진이 꺼져 있어도 폴더를 보고 안다."""
-        folders = sorted({m["folder"] for m in vf.models()["files"]})
-        out = {f: shelf.model_list(f) for f in folders}
+        out = sw.video_inventory(shelf.model_list)
         seen = any(out.values()) or bool(comfy_dir and os.path.isdir(os.path.join(comfy_dir, "models")))
-        if comfy_dir and os.path.isdir(os.path.join(comfy_dir, "models")):      # 엔진 목록이 옛것일 수 있어 폴더도 같이 본다
-            for f in folders:
-                d = os.path.join(comfy_dir, "models", f)
-                for root, _d, files in os.walk(d):
-                    out[f] = out[f] + [x for x in (os.path.relpath(os.path.join(root, n), d) for n in files) if x not in out[f] and not x.endswith(".part")]
         return out, seen
 
     def slots() -> list:
@@ -457,15 +452,10 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
             o = {}
         o = o if isinstance(o, dict) else {}
         e = o.get("error") if isinstance(o.get("error"), dict) else {}
-        t = str(e.get("message") or "")
-        for n in (o.get("node_errors") or {}).values() if isinstance(o.get("node_errors"), dict) else []:
-            for x in (n.get("errors") or []) if isinstance(n, dict) else []:
-                t += " " + str(n.get("class_type") or "") + " " + str(x.get("message") or "") + " " + str(x.get("details") or "")
-        t = re.sub(r"\s+", " ", t).strip()[:300]
         old = e.get("type") == "missing_node_type"
         if old:
-            return base.ToolError("그림 엔진이 옛 판이라 이 영상을 뽑지 못합니다. 그림 엔진을 새 판으로 올린 뒤 다시 말씀해 주세요.", "그림 엔진이 옛 판", {"raw": t})
-        return base.ToolError("엔진이 이 영상을 받지 않아 시작하지 못했습니다. 왜 그런지는 아직 모릅니다. 「다시 해 줘」 라고 말씀해 주세요.", "까닭을 모름", {"raw": t})
+            return base.ToolError("그림 엔진이 옛 판이라 이 영상을 뽑지 못합니다. 그림 엔진을 새 판으로 올린 뒤 다시 말씀해 주세요.", "그림 엔진이 옛 판")
+        return base.ToolError("영상 " + sw.failure(raw), "까닭을 모름")
 
     def fetch(f) -> tuple:
         """ComfyUI 가 만든 영상을 영상 폴더로. 돌려줌 (이름, 바이트)."""
@@ -524,12 +514,6 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         nm, size = fetch(r["file"])
         m = {k: meta.get(k) for k in ("w", "h", "dur", "fps")}
         return {"name": nm, "w": (m["w"] or 0) * 2 or None, "h": (m["h"] or 0) * 2 or None, "dur": m["dur"], "fps": (m["fps"] or 0) * 2 or None, "size": size, "from": name}, r["seconds"]
-
-    def gguf_open(wf):
-        """이름이 .gguf 면 여는 노드도 그것으로(UNETLoader 는 safetensors 만 연다)."""
-        for n in wf.values():
-            if n["class_type"] == "UNETLoader" and str(n["inputs"].get("unet_name") or "").lower().endswith(".gguf"):
-                n.update(class_type="UnetLoaderGGUF", inputs={"unet_name": n["inputs"]["unet_name"]})
 
     def made_of(files) -> str:
         """무엇으로 뽑았나 — 실제로 넣은 본체 파일 이름(두 개짜리는 앞뒤를 뺀 한 이름)."""
@@ -597,8 +581,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         else:
             ctx.progress(0, None, "첫 그림 넣는 중" if img else "준비 중")
             up_name = upload(img, ctx) if img else ""
-            wf, info = vf.build(mode, files, prompt, ratio, sec, seed, up_name)
-            gguf_open(wf)
+            wf, info = sw.video(mode, files, prompt, ratio, sec, seed, up_name, shelf_now.get)
             wants = lora_wants(args.get("loras"))
         if wants:
             def put(w_, ls):
@@ -640,8 +623,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
                         e.extra["slot_no"] = was
                 if miss:
                     raise
-                wf, info = vf.build(mode, files, prompt, ratio, sec, seed, up_name)
-                gguf_open(wf)
+                wf, info = sw.video(mode, files, prompt, ratio, sec, seed, up_name, shelf_now.get)
                 if wants:
                     extra = []
                     on, off, more_ = shelf.hang_loras(wf, wants, args.get("lora_force") is True, "LTX" if mode == "best" else "Wan", (), "영상", put)

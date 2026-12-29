@@ -158,6 +158,7 @@ import image_flow  # noqa: E402  11판 비율·LoRA·글 칸·시드
 import child_mark  # noqa: E402  결정 35
 import lora_info  # noqa: E402  11판 LoRA 기반 모델
 import whole_body  # noqa: E402  56판 전신이 다 들어왔나 재기
+import slot_workflow as sw  # noqa: E402
 import model_slot  # noqa: E402  결정 46 그림 모델 칸
 
 
@@ -327,7 +328,10 @@ class Shelf:
                 o = json.loads(raw.decode("utf-8") or "[]")
                 if isinstance(o, list):
                     got = [str(x) for x in o if isinstance(x, str)]
-                    return got + (self._gguf(folder, got) if folder in model_slot.DIRS[:2] else [])
+                    if not self.comfy_dir or folder not in model_slot.FAR:
+                        return got + (self._gguf(folder, got) if folder in model_slot.DIRS[:2] else [])
+                    # 슬롯 목록에 보이는 방금 넣은 모델도 같은 실행에서 찾는다.
+                    return sw.merge_disk(got, os.path.join(self.comfy_dir, "models", folder))
         except Exception:
             pass
         d = os.path.join(self.comfy_dir, "models", folder) if self.comfy_dir else ""
@@ -503,8 +507,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
 
     def has_node(node: str) -> bool:
         try:
-            st, raw = comfy.req("GET", "/object_info/" + node)
-            return st == 200 and node in json.loads(raw.decode("utf-8") or "{}")
+            return sw.reader(comfy)(node) is not None
         except Exception:  # noqa
             return False
 
@@ -551,7 +554,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
     # ---------- 결정 46 그림 모델 칸 ----------
     def slots() -> list:
         """폴더에 있는 그림 모델 전부(그릴 수 있는지까지)."""
-        got, node = {}, {}
+        got = {}
 
         def names(d):
             if d not in got:
@@ -561,11 +564,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             return got[d]
 
         def make(e):
-            if e["name"].lower().endswith(".gguf"):
-                node.setdefault("ok", has_node("UnetLoaderGGUF"))
-                if not node["ok"]:
-                    raise model_slot.Need(model_slot.NODE_KO["UnetLoaderGGUF"], node="gguf")
-            return model_slot.flow(e, names, placeholder, None, model_file)
+            return sw.image(e, names, placeholder, [], model_file)
         return model_slot.rows(names, model_file, "image", make)
 
     def slot_flow(e) -> tuple:
@@ -573,7 +572,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         if not e["ready"]:
             raise model_slot.Need(e["why"], [x["key"] for x in e.get("need") or []], e.get("node") or "")
         links: list = []
-        wf = model_slot.flow(e, model_list, placeholder, links, model_file)
+        wf = sw.image(e, model_list, placeholder, links, model_file)
         for src, n, home in links:      # 다른 폴더에 있는 파일 — 옮기시게 하지 않고 앱이 잇는다. 표시된 파일은 model_list 에서 이미 빠졌고, 엔진에 넣기 직전에 한 번 더 본다
             q = model_slot.where(model_file, src, n)
             no = child_mark.SAY.rstrip(".") if child_mark.marked(n, q) else model_slot.lend(os.path.join(comfy_dir, "models") if comfy_dir else "", q, n, home)
@@ -582,10 +581,6 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         wf = model_slot.exact(wf, model_list)
         fl = "slot" if not e["family"].startswith("Flux 2 Dev") else "flux2_dev_gguf" if e["name"].lower().endswith(".gguf") else "flux2_dev"
         return wf, fl, {"model": e["name"]}
-
-    def node_info(cls):
-        st, raw = comfy.req("GET", "/object_info/" + cls)
-        return json.loads(raw.decode("utf-8") or "{}").get(cls) if st == 200 else None
 
     def cannot(e, key, why, need=(), node=""):
         """고르신 모델로 못 그렸다는 말(까닭 · 필요한 파일). 다른 모델로도 못 그렸을 때만 이 말로 끝낸다 — 그릴 수 있으면 그려 드린다."""
@@ -618,9 +613,12 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             if wf is not None and model_slot.stem(image_flow.model_name(wf)).lower() not in drop:
                 return wf, "flux2_dev_gguf" if any(str(v).lower().endswith(".gguf") for v in picked.values()) else "flux2_dev", picked
         if photo and workflow_photo and os.path.isfile(workflow_photo) and job in ("person", "other"):      # 사용자 설정의 실사 흐름
-            if not torn(base_flow(True)[0]):
-                return base_flow(True) + (picked,)
-            lost.append(model_slot.stem(image_flow.model_name(base_flow(True)[0])))
+            photo_wf, photo_kind = base_flow(True)
+            label = model_slot.stem(image_flow.model_name(photo_wf))
+            if torn(photo_wf):
+                lost.append(label)
+            elif label.lower() not in drop:
+                return photo_wf, photo_kind, picked
         now = ""
         try:
             now = image_flow.model_name(base_flow()[0])
@@ -636,7 +634,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                 return slot_flow(e)
         except model_slot.Need:
             pass
-        return base_flow(photo and not torn(base_flow(photo)[0])) + (picked,)
+        return base_flow(False) + (picked,)
 
     def one_image(wf, prompt_text, seed):
         """워크플로 하나 → 그림 1장 저장 → 파일 이름."""
@@ -648,7 +646,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         except OSError:
             raise base.ToolError("도구가 응답하지 않았습니다(ComfyUI 연결 실패 — 켜져 있는지 확인).", "도구가 응답하지 않았습니다")
         if st != 200:
-            raise base.ToolError(f"ComfyUI 가 요청을 받지 않았습니다(상태 {st}).", "ComfyUI 거절")
+            raise base.ToolError(f"ComfyUI {sw.failure(raw)} (HTTP {st})", "ComfyUI 거절")
         pid = str(json.loads(raw.decode("utf-8")).get("prompt_id") or "")
         if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", pid):
             raise base.ToolError("ComfyUI 응답이 이상합니다.", "ComfyUI 응답 오류")
@@ -661,6 +659,9 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                 raise base.ToolError("도구가 응답하지 않았습니다(ComfyUI 연결 끊김).", "도구가 응답하지 않았습니다")
             if st == 200:
                 h = json.loads(raw.decode("utf-8") or "{}").get(pid) or {}
+                status = h.get("status") or {}
+                if status.get("status_str") == "error":
+                    raise base.ToolError("ComfyUI " + sw.failure(status, True), "그림 실패")
                 for node in (h.get("outputs") or {}).values():
                     for im in node.get("images") or []:
                         img = im
@@ -669,8 +670,8 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
                         break
                 if img:
                     break
-                if (h.get("status") or {}).get("status_str") == "error":
-                    raise base.ToolError("ComfyUI 에서 그림 만들기가 실패했습니다.", "그림 실패")
+                if status.get("completed"):
+                    raise base.ToolError("ComfyUI 실행은 끝났지만 출력 이미지가 없습니다", "그림 실패")
             time.sleep(0.5)
         if not img:
             raise base.ToolError("그림이 제시간에 나오지 않았습니다.", "시간 초과")
@@ -755,20 +756,20 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         elif key and held is None:
             try:
                 wf, flow, picked = slot_flow(e)
-                no = model_slot.refused(wf, node_info)
+                no = sw.preflight(wf, comfy)
                 if no:
                     raise no
             except model_slot.Need as x:
                 held = cannot(e, key, str(x), x.lack, x.node)
             except (OSError, ValueError, http.client.HTTPException):
-                pass                                   # 엔진이 대답하지 않는다 — 아래에서 앞 판과 같은 말로
+                held = cannot(e, key, "워크플로 파일을 읽지 못했습니다")
             try:
                 if held is None:
                     return paint(args, wf, flow, picked, e, prompt, raw_prompt, final, count, person, far, lost=lost)
             except base.ToolError as x:
                 if x.summary not in ("ComfyUI 거절", "그림 실패"):      # 연결·시간·아동 표시는 모델 탓이 아니다
                     raise
-                held = cannot(e, key, "그림 엔진이 이 모델을 돌리지 못했습니다" + ("(엔진이 흐름을 받지 않음)" if x.summary == "ComfyUI 거절" else "(그리다가 실패)"))
+                held = cannot(e, key, str(x))
         if held is not None:
             if args.get("_only"):
                 raise held
@@ -784,7 +785,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         if p is not None:
             try:
                 wf, flow, picked = slot_flow(p)
-                if not model_slot.refused(wf, node_info):
+                if not sw.preflight(wf, comfy):
                     r = paint(args, wf, flow, picked, p, prompt, raw_prompt, final, count, person, far, lost=lost)
             except model_slot.Need:
                 pass
@@ -821,7 +822,7 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         name = model_slot.stem(image_flow.model_name(wf))
         been, last = {name.lower()} | {str(x).lower() for x in drop}, first
         for n in range(3):
-            if n and last.summary != "그림 실패" and not torn_one:      # 엔진이 흐름을 받지 않은 것(함께 쓰는 파일이 없음 등)은 앞 판처럼 까닭을 그대로 말한다. 그리다 실패한 것만 다른 모델로
+            if n and last.summary not in ("그림 실패", "ComfyUI 거절") and not torn_one:
                 break
             try:
                 if not n:
