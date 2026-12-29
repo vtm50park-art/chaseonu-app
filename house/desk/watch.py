@@ -41,7 +41,7 @@ class Tools:
         raise Say(f"영상 링크를 여는 yt-dlp 가 아직 없어 여기서 멈췄습니다. 명령 한 줄이면 됩니다: {PIP_YT}")
 
     def _has(self, mod) -> bool:
-        if os.path.realpath(self.py) == os.path.realpath(sys.executable):
+        if os.path.abspath(self.py) == os.path.abspath(sys.executable):
             return importlib.util.find_spec(mod) is not None
         return run([self.py, "-c", f"import importlib.util as u,sys;sys.exit(0 if u.find_spec('{mod}') else 1)"], None, 30)[0] == 0
 
@@ -152,9 +152,13 @@ class Tools:
                         last = time.time()
                         tell(f"받아쓰는 중 {clock(b)}" + (f" / {clock(sec)}" if sec else ""))
             return clean(out), ""
-        for x in lines([self.py, "-X", "utf8", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hear_child.py"), wav, self.model, self.models_dir, lang], stop):
+        code, g = 0, lines([self.py, "-X", "utf8", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hear_child.py"), wav, self.model, self.models_dir, lang], stop)
+        while True:
             try:
-                o = json.loads(x)
+                o = json.loads(next(g))
+            except StopIteration as e:
+                code = e.value[0]
+                break
             except ValueError:
                 continue
             if o.get("error") == "none":
@@ -166,7 +170,7 @@ class Tools:
                 if time.time() - last > 0.5:
                     last = time.time()
                     tell(f"받아쓰는 중 {clock(o['to'])}" + (f" / {clock(sec)}" if sec else ""))
-        return clean(out), ""
+        return clean(out), f"받아쓰기가 도중에 멈춰 말소리는 {'앞부분만 들었습니다' if out else '빠졌습니다'}. 새로 깔면 되는 때가 많습니다: {PIP_HEAR}" if code else ""
 
     # ---------------------------------------------------------------- 장면
     def cuts(self, path, sec, stop, tell) -> list:

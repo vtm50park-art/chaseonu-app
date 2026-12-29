@@ -24,12 +24,7 @@ def x(t) -> str:
 
 
 def paras(t) -> list:
-    """빈 줄은 장면 사이(None), 나머지는 문단."""
-    out = []
-    for p in _BAD.sub("", t).replace("\r\n", "\n").strip().split("\n"):
-        if p.strip():
-            out.append(p.strip())
-    return out
+    return [p.strip() for p in _BAD.sub("", t).split("\n") if p.strip()]
 
 
 def txt(b, cs, path):

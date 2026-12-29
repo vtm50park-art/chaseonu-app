@@ -66,7 +66,7 @@ def layout(tp) -> str:
     if not out:
         return plain
     # 단이 둘인 책을 표로 잘못 읽지 않게: 칸의 글이 길면 표가 아니다
-    good = [t for t in out if sum(len(c[2]) for r in t for c in r) / sum(len(r) for r in t) < 24]
+    good = [t for t in out if sum(len(c[2]) for r in t for c in r) / sum(len(r) for r in t) < (24 if any(len(r) > 2 for r in t) else 12)]
     if not good:
         return plain
     return plain + "".join("\n[표]\n" + "\n".join(" | ".join(c[2] for c in r) for r in t) for t in good)

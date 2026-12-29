@@ -283,8 +283,7 @@ class Look:
         mark = self._mark(path)
         if not says and i["audio"]:
             self._put(j, note="말소리를 듣는 중")
-            got_ = self._memo(f"hear|{mark}", lambda: (lambda r: {"says": r[0]} if r[0] else None)(self._hear(j, path, sec)))
-            says, note = (got_["says"], "") if got_ else ([], j["body"].pop("deaf", "말소리가 없습니다"))
+            says, note = self._hear(j, path, sec)
         cuts = self._memo(f"cuts|{mark}", lambda: self.tools.cuts(path, sec, stop, lambda t: self._put(j, note=t)))
         if len(cuts) <= 1 and sec > 20:      # 컷 없이 이어지는 영상은 고르게 나눠 본다
             step = max(5.0, sec / 40)
@@ -298,10 +297,15 @@ class Look:
         self._tell_film(j, dict(got, w=i["w"], h=i["h"]), sec, says, loud, note.strip(" ·"))
 
     def _hear(self, j, path, sec):
-        says, why = self.tools.hear(path, j["dir"], j["stop"], lambda t: self._put(j, note=t), "", sec)
-        if why:
-            j["body"]["deaf"] = why
-        return says, why
+        """(받아쓴 말, 남길 말). 끝까지 받아쓴 것만 간직한다(듣다 만 것은 다시 누르면 처음부터 듣는다)."""
+        part = []
+
+        def go():
+            says, why = self.tools.hear(path, j["dir"], j["stop"], lambda t: self._put(j, note=t), "", sec)
+            part[:] = [says, why]
+            return {"says": says} if says and not why else None
+        got = self._memo(f"hear|{self._mark(path)}", go)
+        return (got["says"], "") if got else (part[0], part[1] or "말소리가 없습니다")
 
     @staticmethod
     def _mark(path) -> str:
@@ -393,10 +397,9 @@ class Look:
         path, got = path or j["src"]["files"][0]["path"], got or {}
         sec = self.tools.ff.info(path, j["stop"])["sec"] or got.get("sec") or 0
         j["body"]["at"] = {"n": 0, "total": round(sec), "unit": "초"}
-        g = {"says": got["says"]} if got.get("says") else self._memo(f"hear|{self._mark(path)}", lambda: (lambda r: {"says": r[0]} if r[0] else None)(self._hear(j, path, sec)))
-        says, loud = (g or {}).get("says") or [], self.tools.loud(path, j["stop"])
-        note = j["body"].pop("deaf", "") if not says else ""
-        if note and not j["ask"]:
+        says, note = (got["says"], "") if got.get("says") else self._hear(j, path, sec)
+        loud = self.tools.loud(path, j["stop"])
+        if note and not says and not j["ask"]:
             j["ask"] = "이 소리의 길이와 세기를 알려 주고, 말소리를 듣지 못한 까닭을 그대로 전한다"
         if bad("\n".join(t for _a, _b, t in says)):
             raise Say(SAY)

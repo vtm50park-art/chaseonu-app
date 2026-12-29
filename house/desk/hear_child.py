@@ -5,6 +5,7 @@
 import json
 import os
 import sys
+import wave
 
 
 def put(o):
@@ -14,6 +15,7 @@ def put(o):
 
 def main():
     try:
+        import numpy as np
         from faster_whisper import WhisperModel
     except ImportError:
         put({"error": "none"})
@@ -24,7 +26,9 @@ def main():
     except Exception as e:  # noqa — 모델을 아직 못 받음(인터넷 · 자리)
         put({"error": "model", "why": type(e).__name__})
         return
-    segs, info = m.transcribe(path, language=lang or None, vad_filter=True, beam_size=5, condition_on_previous_text=False)
+    with wave.open(path) as w:      # 16kHz · 한 줄 · 16비트로 이미 바꿔 둔 소리. 소리 여는 꾸러미(PyAV)의 판이 달라도 된다
+        sound = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
+    segs, info = m.transcribe(sound, language=lang or None, vad_filter=True, beam_size=5, condition_on_previous_text=False)
     put({"sec": info.duration, "lang": info.language})
     for s in segs:
         put({"at": round(s.start, 2), "to": round(s.end, 2), "text": s.text.strip()})
