@@ -82,6 +82,7 @@ function Direct([string]$id) {
             $x = (Invoke-RestMethod -Uri "https://api.github.com/repos/git-for-windows/git/releases/latest").assets | Where-Object { $_.name -match "^Git-[\d.]+-64-bit\.exe$" } | Select-Object -First 1
             $f = & $get $x.browser_download_url "git.exe"; $a = "/VERYSILENT /NORESTART /SP- /SUPPRESSMSGBOXES"
         }
+        "Microsoft.VCRedist.2015+.x64" { $f = & $get "https://aka.ms/vs/17/release/vc_redist.x64.exe" "vc_redist.exe"; $a = "/install /quiet /norestart" }
         "Ollama.Ollama" { $f = & $get "https://ollama.com/download/OllamaSetup.exe" "ollama.exe"; $a = "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" }
         "Google.Chrome" { $m = & $get "https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi" "chrome.msi"; $f = "msiexec.exe"; $a = "/i `"$m`" /qn /norestart" }
         "Gyan.FFmpeg" {
@@ -95,7 +96,10 @@ function Direct([string]$id) {
             return
         }
     }
-    $p = Start-Process -FilePath $f -ArgumentList $a -Wait -PassThru
+    # -Wait 는 깔개가 띄운 프로그램까지 기다린다. 올라마는 다 깔고 스스로 켜져 있어 영영 끝나지 않으므로 깔개만 기다린다
+    $p = Start-Process -FilePath $f -ArgumentList $a -PassThru
+    $null = $p.Handle
+    $p.WaitForExit()
     Write-Host "  깔기 끝 번호 $($p.ExitCode)"
 }
 # 이미 있으면 그대로, 없으면 winget 으로, 그것도 안 되면 만든 곳에서 곧바로
@@ -117,6 +121,22 @@ function Need([string]$id, [scriptblock]$find) {
     return "깔았음 · $at"
 }
 function Ollama-Exe { Find-Exe "ollama" @("$env:LOCALAPPDATA\Programs\Ollama\ollama.exe", "$env:ProgramFiles\Ollama\ollama.exe") }
+# 바로가기는 영어 이름으로 만든 뒤 이름을 바꾼다(윈도우 글자 설정이 한국어가 아니면 한글 이름으로는 저장되지 않는다)
+function Link([string]$to, [string]$line) {
+    $tmp = Join-Path $House "house-link.lnk"
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($tmp)
+    $lnk.TargetPath = "powershell.exe"; $lnk.Arguments = $line; $lnk.WorkingDirectory = $House; $lnk.WindowStyle = 7
+    $lnk.Save()
+    Move-Item -LiteralPath $tmp -Destination $to -Force
+}
+# 관리자 창에서 풀린 그림 엔진 폴더는 관리자만 열 수 있게 잠겨 있다(파이썬 3.12.4 부터 임시 폴더가 그렇다). 집은 보통 권한으로 켜지므로 윗 폴더의 권한을 그대로 물려받게 한다
+function Open-Folder([string]$dir) {
+    $dir = [IO.Path]::GetFullPath($dir)
+    if (-not (Get-Acl -LiteralPath $dir).AreAccessRulesProtected) { return }
+    Write-Host "  폴더 권한을 맞춥니다(1~2분) · $dir"
+    $code = Run "icacls.exe" @($dir, "/reset", "/T", "/C", "/Q")
+    if ($code -ne 0) { throw "그림 엔진 폴더의 권한을 맞추다 멈췄습니다($code). 관리자로 연 PowerShell 에서 다시 돌리면 이어집니다" }
+}
 function Read-Config { [IO.File]::ReadAllText($Config, $Utf8) | ConvertFrom-Json }
 function Ollama-Up([string]$url) { try { [void](Invoke-RestMethod -Uri "$url/api/version" -TimeoutSec 3); return $true } catch { return $false } }
 
@@ -125,6 +145,8 @@ Write-Host "새 집을 깝니다. 코드 자리: $House · 모델과 자료 자�
 
 Step "파이썬" { Need "Python.Python.3.12" { Find-Python } }
 Step "git" { Need "Git.Git" { Find-Exe "git" @("$env:ProgramFiles\Git\cmd\git.exe") } }
+# 그림 엔진과 받아쓰기가 쓰는 마이크로소프트 실행 파일(msvcp140.dll). 막 깐 윈도우에는 없을 수 있다
+Step "실행 파일 묶음" { Need "Microsoft.VCRedist.2015+.x64" { $d = "$env:SystemRoot\System32\msvcp140.dll"; if (Test-Path -LiteralPath $d) { $d } } }
 Step "ffmpeg" { Need "Gyan.FFmpeg" { Find-Exe "ffmpeg" @("$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe", (Join-Path $Root "bin\ffmpeg.exe")) } }
 Step "크롬" { Need "Google.Chrome" { Find-Exe "chrome" @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") } }
 Step "올라마" {
@@ -209,30 +231,26 @@ Step "켜질 때 저절로 켜지기" {
         $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $line -WorkingDirectory $House
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
         $who = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
-        Register-ScheduledTask -TaskName $TaskName -Action $act -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) -Settings $set -Principal $who -Force | Out-Null
+        Register-ScheduledTask -TaskName $TaskName -Action $act -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) -Settings $set -Principal $who -Force -ErrorAction Stop | Out-Null
         "작업 스케줄러 「$TaskName」 · 이 사용자가 윈도우에 들어올 때"
     } catch {      # 관리자가 아닌 창에서는 작업 등록이 막히는 PC 가 있다 → 시작 폴더 바로가기
-        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Startup")) "$TaskName.lnk"))
-        $lnk.TargetPath = "powershell.exe"; $lnk.Arguments = $line; $lnk.WorkingDirectory = $House; $lnk.WindowStyle = 7
-        $lnk.Save()
+        Link (Join-Path ([Environment]::GetFolderPath("Startup")) "$TaskName.lnk") $line
         "시작 폴더 바로가기로 걸었음"
     }
 }
 
 Step "바탕화면 바로가기" {
-    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "차선우.lnk"))
-    $lnk.TargetPath = "powershell.exe"
-    $lnk.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $House "start.ps1") + '"'
-    $lnk.WorkingDirectory = $House; $lnk.WindowStyle = 7
-    $lnk.Save()
+    Link (Join-Path ([Environment]::GetFolderPath("Desktop")) "차선우.lnk") ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $House "start.ps1") + '"')
     "두 번 누르면 켜지고 화면이 열립니다"
 }
 
 Step "그림 엔진(ComfyUI)" {
     if ($SkipComfy) { return "이번에는 건너뜀. 다시 돌리면 깔립니다" }
     $cfg = Read-Config
-    if (Test-Path -LiteralPath (Join-Path $cfg.tools.comfy_dir "main.py")) { return "이미 있음 · $($cfg.tools.comfy_dir)" }
+    if (Test-Path -LiteralPath (Join-Path $cfg.tools.comfy_dir "main.py")) { Open-Folder (Split-Path -Parent $cfg.tools.comfy_dir); return "이미 있음 · $($cfg.tools.comfy_dir)" }
     $code = Run ([string]$cfg.tools.python) @("-u", (Join-Path $House "app.py"), "--config", $Config, "--comfy")
+    $cfg = Read-Config
+    if (Test-Path -LiteralPath $cfg.tools.comfy_dir) { Open-Folder (Split-Path -Parent $cfg.tools.comfy_dir) }
     if ($code -ne 0) { throw "깔다가 멈췄습니다(까닭은 바로 위 줄). 받아 둔 것은 남아 있어 다시 돌리면 이어집니다" }
     "깔았음 · $($cfg.tools.comfy_dir) · 그림 모델은 집 안 창고에서 받습니다"
 }
@@ -265,5 +283,13 @@ Write-Host "  1) 바탕화면 「차선우」 → 첫 비밀번호 정하기(이
 Write-Host "  2) 첫 만남에서 부르는 말 · 말투 보기(차선우 · 본부장님으로 되어 있습니다)"
 Write-Host "  3) 필요할 때: 화면의 열쇠(허깅페이스 · Civitai) · 잇기(바깥 도구) · 이 집이 여는 크롬 창에서 사이트 로그인"
 Write-Host "  4) 크롬 손: 화면에서 「크롬 열어 줘」 → 열린 크롬 창에 적힌 세 줄대로 확장을 한 번 넣기(SETUP.md 6번)"
-if (Test-Path -LiteralPath $Config) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $House "start.ps1") }
+if (Test-Path -LiteralPath $Config) {
+    # 이 창은 관리자다. 집과 크롬까지 관리자로 켜지지 않게, 걸어 둔 작업(보통 권한)으로 켜고 뜨기를 기다린다. 안 되면 아래 줄이 켠다
+    try {
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+        $u = "http://127.0.0.1:$([int](Read-Config).port)/api/state"
+        foreach ($i in 1..60) { try { [void](Invoke-RestMethod -Uri $u -TimeoutSec 2); break } catch { Start-Sleep -Seconds 1 } }
+    } catch { }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $House "start.ps1")
+}
 exit $left

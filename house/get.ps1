@@ -25,9 +25,14 @@ if (-not $git) {
 }
 if (-not $git) { throw "git was not installed. Open PowerShell as administrator and run the same line again." }
 $ErrorActionPreference = "Continue"      # git writes progress to stderr
-if (Test-Path (Join-Path $app ".git")) {
-    & $git -C $app fetch --depth 1 origin $branch
-    & $git -C $app checkout -B $branch FETCH_HEAD
+if (Test-Path $app) {
+    # Also covers a half-finished clone, and a folder owned by the administrator window (safe.directory, this folder only)
+    $g = @("-c", ("safe.directory=" + $app.Replace("\", "/")), "-C", $app)
+    if (-not (Test-Path (Join-Path $app ".git\HEAD"))) { & $git init -q $app }
+    & $git @g fetch --depth 1 $repo $branch
+    if ($LASTEXITCODE -eq 0) {
+        if (Test-Path (Join-Path $app ".git\index")) { & $git @g checkout -B $branch FETCH_HEAD } else { & $git @g checkout -f -B $branch FETCH_HEAD }
+    }
 } else {
     New-Item -ItemType Directory -Force -Path (Split-Path $app) | Out-Null
     & $git clone --depth 1 --branch $branch $repo $app
