@@ -1,4 +1,5 @@
 """Windows, existing installation only. Verified local backup + selective chat rollback."""
+import ast
 import os, sys, time, http.client, hashlib, json, shutil, sqlite3, tempfile, subprocess, zipfile
 from pathlib import Path
 from contextlib import closing
@@ -250,8 +251,34 @@ def replace(path, data):
     check(path.read_bytes()==data, "코드 기록 검증 실패 " + str(path))
 
 
+def choose_server(app, target):
+    """Match the installed model API without overwriting the local model files."""
+    tree = ast.parse((app/"slot_pick.py").read_bytes())
+    params = next(([a.arg for a in fn.args.args] for cls in tree.body
+                  if isinstance(cls, ast.ClassDef) and cls.name=="SlotPick"
+                  for fn in cls.body if isinstance(fn, ast.FunctionDef) and fn.name=="args"), [])
+    modern = (app/"full_look.py").is_file()
+    if params == ["self","kind","text","cid"]:
+        # Reverse only the three compatibility edits. Require exact original GitHub bytes.
+        source = target["server.py"].decode("utf-8")
+        source = source.replace('full_look = _load_module("full_look", APP_DIR / "full_look.py")\n', '')
+        source = source.replace('        self.whole = full_look.FullLook(self)\n', '')
+        source = source.replace('app.slots.args("image", text)', 'app.slots.args("image", text, cid)')
+        raw = source.encode("utf-8")
+        check(hashlib.sha256(raw).hexdigest()=="19c5ca711e8af3dd51dae67f25c75afcab1fb58e091a5406963312f5d46c2a4d",
+              "21:48 원본 서버 파일 검증 실패")
+        check("app.whole." not in (app/"video_maker.py").read_text(encoding="utf-8-sig"),
+              "영상 모듈과 모델 슬롯의 버전이 서로 다릅니다")
+        target["server.py"] = raw
+        print("기존 슬롯 확인 · 21:48 원본 서버 선택", flush=True)
+    elif params == ["self","kind","text"] and modern:
+        print("신형 슬롯 확인 · 21:48 호환 서버 선택", flush=True)
+    else:
+        raise RuntimeError(f"알 수 없는 슬롯 구성 · 인자 수 {len(params)} · full_look {modern}")
+
+
 def preflight(app, target):
-    check((app/"full_look.py").is_file() and (app/"slot_pick.py").is_file(), "설치본의 모델 모듈이 복원 대상과 다릅니다")
+    choose_server(app, target)
     old = {}
     for name in target:
         p = app/name
@@ -263,6 +290,10 @@ def preflight(app, target):
     blocked = guard.guard(old, target)
     check(not blocked, "보호 검사 미통과 " + str(blocked))
     return old
+
+
+def same(a, b):
+    return a.replace(b"\r\n",b"\n")==b.replace(b"\r\n",b"\n")
 
 
 def main(root, archive, app, cfg):
@@ -289,6 +320,10 @@ def main(root, archive, app, cfg):
     before = database(db)
     target = payload(archive)
     old = preflight(app, target)
+    changes = [k for k,v in target.items() if not same(old[k],v)]
+    print("대화·화면 비교", len(target), "개 중 변경 대상",len(changes),"개",flush=True)
+    if not changes:
+        print("이미 21:48 기준과 일치합니다. 전체 백업을 만들고 코드는 그대로 둡니다",flush=True)
 
     dest = Path(os.environ["LOCALAPPDATA"])/"ChaseonuBackups"/datetime.now().strftime("%Y%m%d-%H%M%S")
     check(not dest.resolve().is_relative_to(root), "백업 위치 중복")
@@ -385,15 +420,15 @@ def main(root, archive, app, cfg):
         check(not health(port) and read(cfg)==conf and saved(cfg).read_bytes()==cfg.read_bytes(), "실행 중인 서버 또는 설정 변경 감지")
         check(all(saved(app/k).read_bytes()==v for k,v in old.items()), "코드 백업 불일치")
         (dest/"verified.txt").write_text("Backup verified: "+str(len(final)),encoding="utf8")
-        print("백업 검증 완료. 대화와 화면 코드만 복원합니다",flush=True)
+        print("백업 검증 완료 · " + ("대화와 화면 복원 중" if changes else "코드 변경 없이 재시작"),flush=True)
         for k,v in target.items():
-            if old[k]!=v:
+            if k in changes:
                 changed.append(k)
                 replace(app/k,v)
         child = launch()
         check(ready(child), "복원본 시작 검사 실패")
         check(all(a>=b for a,b in zip(database(db),before)), "대화 수 확인 필요")
-        print("복원 성공 · 기존 DB 확인 · 창을 새로고침하세요", flush=True)
+        print(("복원 성공" if changes else "기존 버전 일치 · 백업 완료") + " · 기존 DB 확인 · 창을 새로고침하세요", flush=True)
     except BaseException:
         if child is not None and child.poll() is None:
             new_pid = int(read(state).get("pid") or 0)
