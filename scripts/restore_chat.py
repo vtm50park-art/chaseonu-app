@@ -66,7 +66,7 @@ def database(p):
         return tuple(db.execute("select count(*) from "+n).fetchone()[0] for n in ("conversations","messages"))
 
 
-def owner(pid, port, app, cfg, exe, stop=False):
+def owner(pid, port, app, cfg, exe, stop=False, parent=0):
     # Never stop by process name alone. Verify PID, listener, executable and exact arguments.
     ps = r"""
 $ErrorActionPreference='Stop'
@@ -75,17 +75,20 @@ $p=Get-Process -Id $id0
 $null=$p.Handle
 $w=Get-CimInstance Win32_Process -Filter "ProcessId=$id0"
 $cmd=$w.CommandLine.Replace('"','').Replace('/','\')
-if($w.ExecutablePath -ne $env:CHAT_EXE -or
+if([int]$env:CHAT_PARENT -and $id0 -ne [int]$env:CHAT_PARENT -and $w.ParentProcessId -ne [int]$env:CHAT_PARENT){exit 5}
+if($w.ExecutablePath -notin @($env:CHAT_EXE,$env:CHAT_BASE) -or
    $cmd -notmatch ('(?i)(?:^|\s)'+[regex]::Escape($env:CHAT_SERVER)+'(?:\s|$)') -or
    $cmd -notmatch ('(?i)--config(?:=|\s+)'+[regex]::Escape($env:CHAT_CFG)+'(?:\s|$)')){exit 2}
 if(-not (Get-NetTCPConnection -State Listen -LocalPort ([int]$env:CHAT_PORT) -OwningProcess $id0)){exit 3}
 if($env:CHAT_STOP -eq 'yes'){ $p.Kill(); if(-not $p.WaitForExit(15000)){exit 4} }
 """
     env = dict(os.environ, CHAT_TARGET=str(pid), CHAT_PORT=str(port), CHAT_SERVER=str(app/"server.py"),
-               CHAT_CFG=str(cfg), CHAT_EXE=str(exe), CHAT_STOP="yes" if stop else "no")
+               CHAT_CFG=str(cfg), CHAT_EXE=str(exe), CHAT_PARENT=str(parent),
+               CHAT_BASE=str(getattr(sys,"_base_executable",sys.executable)), CHAT_STOP="yes" if stop else "no")
     cmd = Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
     r = subprocess.run([str(cmd), "-NoProfile", "-NonInteractive", "-Command", ps], env=env, capture_output=True, timeout=40)
-    check(not r.returncode, "차선우 실행 경로·설정·포트 소유자 불일치 또는 권한 부족")
+    check(not r.returncode, {2:"서버 실행 경로 또는 설정 인자가 다릅니다", 3:"포트 소유자가 다릅니다",
+          4:"서버 종료 시간 초과", 5:"새 서버의 프로세스 관계가 다릅니다"}.get(r.returncode, "서버 식별 실패 또는 권한 부족"))
 
 
 def inventory(root):
@@ -154,6 +157,7 @@ def main(root, archive):
             check(not loc.exists() or loc.is_relative_to(root), "크롬 연결 폴더가 백업 범위 밖입니다")
     check(port==int(conf.get("port",8090)) and health(port), "기존 앱 응답을 확인하지 못했습니다")
     owner(pid, port, app, cfg, exe)
+    print(f"실행 기록과 포트 소유자 일치 · PID {pid} · 포트 {port}", flush=True)
     before = database(db)
     target = payload(archive)
     old = preflight(app, target)
@@ -196,9 +200,12 @@ def main(root, archive):
     def ready(proc):
         end = time.monotonic()+75
         while time.monotonic()<end and proc.poll() is None:
-            if health(port) and read(state).get("pid")==proc.pid:
-                time.sleep(3)
-                return proc.poll() is None and health(port)
+            if health(port):
+                new_pid = int(read(state).get("pid") or 0)
+                if new_pid and new_pid != pid:
+                    owner(new_pid, port, app, cfg, exe, parent=proc.pid)
+                    time.sleep(3)
+                    return proc.poll() is None and health(port)
             time.sleep(1)
         return False
 
@@ -231,7 +238,11 @@ def main(root, archive):
         print("복원 성공 · 기존 DB 확인 · 창을 새로고침하세요", flush=True)
     except BaseException:
         if child is not None and child.poll() is None:
-            child.terminate()
+            new_pid = int(read(state).get("pid") or 0)
+            if new_pid and new_pid not in (pid, child.pid) and health(port):
+                owner(new_pid, port, app, cfg, exe, True, parent=child.pid)
+            else:
+                child.terminate()
             child.wait(timeout=20)
         check(not health(port), "서버가 다시 실행되어 중단했습니다. 백업 위치를 보존하세요")
         for k in reversed(changed):
