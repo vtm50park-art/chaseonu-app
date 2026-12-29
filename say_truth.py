@@ -262,26 +262,6 @@ def none_ran(app, cid, uid) -> bool:
     return bool(a) and not a.all and not any(a.web)
 
 
-# 56판: 앱이 그림을 재 보니 전신이 아니거나 재지 못했는데 「발끝까지 나왔습니다」 라고 한 문장. 여기서만 두뇌의 말을 뺀다
-_WHOLE = re.compile(r"전신|온\s*몸|풀\s*샷|풀\s*바디|발끝|발까지|다리까지|신발까지|머리부터|몸\s*전체")
-_WHOLE_DONE = re.compile(r"나왔|나옵|나와\s*있|나온\s*(?:그림|사진|것|거)|보입|보여요|보이(?:네|시|실|죠|는\s*(?:그림|사진))|들어왔|들어갔|들어가\s*있|들어와\s*있|들어간|담았|담겼|담긴|그렸|그려\s*(?:드렸|냈|봤|놨|왔)|그린\s*(?:그림|것|거)|완성|맞췄|맞춰\s*(?:드렸|그)|잡았|잡혔|뽑았|만들었|만들어\s*드렸|됐|되었|성공|(?:그림|사진|모습|전신|샷)(?:입니다|이에요|예요)")
-_WHOLE_NOT = re.compile(r"않|못|(?<![가-힣])안\s|잘렸|잘려|덜\s|모자라|부족|아닙|아니")
-
-
-_WHOLE_SEEN = re.compile(r"발끝|발까지|다리까지|신발까지|머리부터|(?:전신|온\s*몸|몸\s*전체)\S*\s*(?:모두|전부|다|완전히|제대로)\s")
-_SEEN = re.compile(r"나왔|나옵|나와\s*있|보입|보여요|보이(?:네|시|실|죠)|들어왔|들어갔|들어가\s*있|들어와\s*있|담겼")
-
-
-def whole(text: str, line: str, always=True) -> str:
-    """잰 결과 한 줄(line)을 답 맨 앞에 두고, 그와 어긋나는 문장을 뺀다. always 가 아니면(재지 못한 때) 「발끝까지 다 보입니다」 처럼 본 듯이 한 말만 빼고, 뺀 것이 있을 때만 붙인다."""
-    parts = re.split(r"(?<=[.!?…])(?=\s)|(?<=\n)", str(text or ""))
-    what, done = (_WHOLE, _WHOLE_DONE) if always else (_WHOLE_SEEN, _SEEN)      # 「발끝까지 나오게 잡았습니다」 는 어떻게 그렸는지의 설명이라 재지 못한 때에는 둔다
-    keep = [p for p in parts if not (what.search(p) and done.search(p) and not _WHOLE_NOT.search(p))]
-    if len(keep) == len(parts) and not always:
-        return text
-    return (line + "\n\n" + re.sub(r"\n{3,}", "\n\n", "".join(keep)).strip()).strip() or "그림 나왔습니다."
-
-
 def check(app, cid, uid, text) -> str:
     """차선우의 답 하나 → 맨 위에 앱 기록을 붙인 답(돌린 것이 없으면 흉내만 지운 그대로)."""
     t = clean(text)

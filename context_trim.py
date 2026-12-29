@@ -3,7 +3,6 @@
 
 - 차선우가 한 말에서: 바로 이어진 같은 문장(묶음)은 한 번으로, 「카드 승인이 필요합니다 · ✅ 눌러 주시면…」 같은 안내 문장은 뺀다.
 - 48판: 바로 다음 답이 처음부터 끝까지 같은 말이면(20자 넘는 답) 뒤엣것 하나만 넣는다 — 두 번째부터.
-- 56판: 사이에 다른 답이 끼었거나 인사·말끝만 다른 같은 답은 맨 뒤 하나만 온전히, 앞엣것은 첫 문장만 — 같은 글이 이력에 여러 번 있으면 두뇌가 그것을 또 베낀다.
 - 50판: 되풀이로 잡힌 답은 「앞에서 ○○를 제안함」 한 줄로(표·코드·목록은 남긴다).
 - 같은 말이 답 여러 개에 걸쳐 이어지면(바로 앞 답들과 똑같음, 3번부터) 맨 끝 하나만 남긴다.
 - 이미 만들어진 요약·기억에 되풀이 줄이 들어 있어도 읽을 때 줄인다 — 새 판을 처음 켠 때부터 듣는다.
@@ -14,7 +13,6 @@ from __future__ import annotations
 import re
 
 import echo_say
-import near_say
 import part_say
 import say_guard
 
@@ -85,15 +83,7 @@ def rows(rs) -> list:
             if k == later and len(echo_say.norm(k)) >= echo_say.SHORT and not d.get("images"):
                 out[i] = None
             later = k
-    out, seen = [d for d in out if d is not None], set()
-    for i in range(len(out) - 1, -1, -1):      # 56판: 떨어져 있거나 인사·말끝만 다른 같은 답
-        d = out[i]
-        if d.get("role") == "assistant" and not d.get("images") and not str(d["content"]).startswith(RESULT):
-            k = near_say.key(d["content"])
-            if k and k in seen:
-                out[i] = dict(d, content=near_say.first(d["content"]))
-            seen.add(k)
-    return out
+    return [d for d in out if d is not None]
 
 
 def _fold(out: list, runs: list):

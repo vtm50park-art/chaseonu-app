@@ -7,8 +7,7 @@
 - 앞 답이 보통 글이거나 써 드린 초안에 여쭘만 붙은 것: 새 말이 없이 또 했거나 통째로 붙여 또 했으면 한 번 다시 받기만 한다. 또 나오면 그대로 내보낸다(48판과 같음) — 사실이 그대로라 같은 답이 맞을 수 있어 빼지 않는다.
 - 다시 받을 때는 보내는 글에서만 그 제안을 「앞에서 ○○를 제안함」 한 줄로. 한 번 잡힌 제안은 그다음 물음부터도 한 줄로. 저장한 글과 화면은 그대로.
 - 앞 답이 제안이고 말씀이 「응 · 해 · 그래 · 진행해」 면 허락으로 싣는다. 또 제안하면 한 번 더 시키고, 그래도 안 되면 까닭 한 줄. 사이에 다른 말씀이 있었거나 이미 도구가 돌았으면 허락이 아니다.
-- 56판: 인사·줄·말끝만 다르거나, 한 줄만 다르거나, 낱말이 거의 같은 답(near_say)도 한 번 다시 받는다. 앞 답은 열둘까지 본다(제안은 그대로 셋). 그림·크롬 뒤의 답도 본다(calm).
-못 고친 것: 끝까지 하기 고리의 답(바로 앞과 같은 말만 버린다) · 새 답 뒤에 옛 제안을 다시 붙이면 그 제안 속 값도 함께 빠진다(「언제부터 적용돼」). 기록에는 숫자만 — 대화 글은 적지 않는다.
+못 고친 것: 말끝을 바꾼 되풀이(「응」 뒤는 본다) · 끝까지 하기 고리와 크롬 손의 답 · 새 답 뒤에 옛 제안을 다시 붙이면 그 제안 속 값도 함께 빠진다(「언제부터 적용돼」). 기록에는 숫자만 — 대화 글은 적지 않는다.
 """
 from __future__ import annotations
 
@@ -17,11 +16,9 @@ import re
 from functools import lru_cache
 
 import echo_say
-import near_say
 import say_guard
 import say_truth
 
-FAR = 12                    # 56판: 앞 답을 이만큼까지 본다
 NEED = 2                    # 이만큼 또 나오면 되풀이
 MIN, MIN_PLAN = 8, 4        # 이보다 짧은 문장은 세지 않는다(빈칸·부호 빼고)
 NOTE = ("[앱 안내 — 본부장님 말씀 아님] 방금 쓴 답은 앞에서 드린 말을 또 한 것이라 내보내지 않았습니다. 본부장님의 이번 말씀을 다시 읽고, 이번 말씀에만 새로 답하세요. "
@@ -36,7 +33,7 @@ NO_TOOL = "죄송합니다. 허락하신 일을 시작하지 못했습니다. �
 NO_BRAIN = "죄송합니다. 답이 오지 않았습니다. 같은 말씀을 한 번만 더 보내 주세요."
 RAN = "도구는 돌렸지만 일이 다 끝났는지는 확인하지 못했습니다. 돌린 것은 이 답에 붙은 작업 줄에서 보실 수 있습니다."
 NOT_YET = "아직 시작은 하지 못했습니다. 「응」 하시면 다시 해 보겠습니다."      # 「만들겠습니다」 라고만 한 답 뒤에 붙인다(그 말은 지우지 않는다)
-LINES = (LATE, EMPTY, NOT_DONE, NO_TOOL, NO_BRAIN, RAN, *near_say.STUCK, near_say.STUCK_PIC)
+LINES = (LATE, EMPTY, NOT_DONE, NO_TOOL, NO_BRAIN, RAN)
 
 _END = re.compile(r"[.!?…。！？]+[」』\"'”’)*\]]*(?=\s|$|[가-힣「『\"'“‘(])")
 _SKIP = re.compile(r"^\s*(?:\||[-*•+>]\s|\d{1,3}[.)]\s|[①-⑳]|#)")
@@ -54,7 +51,7 @@ _NO = re.compile(r"말고|마(?![가-힣])|마라|마세요|안\s|않|아니|됐
 _VERBS = (("지워", "지우|지울"), ("보내", "보내|보낼"), ("옮겨", "옮기|옮길"), ("올려", "올리|올릴"), ("받아", "받을|받겠"), ("열어", "열까|열겠"), ("저장", "저장"), ("써", "쓰|쓸|써"), ("줘", ""))
 _CALL = re.compile(r"차선우|특보님?|선우야?")
 _DO = re.compile(r"(?:다시|그대로|한\s*번\s*더|또)\s*(?:해|하자|진행|시작|만들|그려|돌려|뽑)")
-_EDIT = re.compile(r"고쳐|고치|바꿔|바꾸|수정|빼|넣|추가|붙여|달아|줄여|줄이|늘려|늘리|늘여|짧게|길게|부드럽|딱딱|다듬|번역|영어로|영문|일본어|중국어|지워|삭제|없애|날려|덜어|길어|간결|깔끔|문단|줄\s*(?:바꿈|띄|간격)|띄워|굵게|강조|표시|정돈|보기\s*좋|오타|맞춤법|이상한\s*데|완성본|출력본|복사(?!기)|인쇄(?!기|소)|핵심|중요한\s*것만|군더더기|말이\s*많|순서|필요\s*없|간단|말투|말고|존댓말|반말|편하게|틀렸|틀린|맞춰|아니라|아니고|아니야|이어서?|계속|(?<![가-힣])더(?![가-힣])|(?<![가-힣])덜|까지|포함|미뤄|미루|늦춰|늦추|당겨|"
+_EDIT = re.compile(r"고쳐|고치|바꿔|바꾸|수정|빼|넣|추가|붙여|달아|줄여|줄이|늘려|늘리|늘여|짧게|길게|부드럽|딱딱|다듬|번역|영어로|영문|일본어|중국어|지워|삭제|없애|날려|덜어|길어|간결|깔끔|문단|줄\s*(?:바꿈|띄|간격)|띄워|굵게|강조|표시|정돈|보기\s*좋|오타|맞춤법|이상한\s*데|완성본|출력본|복사|인쇄|핵심|중요한\s*것만|군더더기|말이\s*많|순서|필요\s*없|간단|말투|말고|존댓말|반말|편하게|틀렸|틀린|맞춰|아니라|아니고|아니야|이어서?|계속|(?<![가-힣])더(?![가-힣])|(?<![가-힣])덜|까지|포함|미뤄|미루|늦춰|늦추|당겨|"
                    r"(?:으로|로)\s*(?:해|하|고|바)|[가-힣]도(?=[\s,.!?]|$)|(?:은|는|걸로)[\s.?!]*$|[가-힣]때는|왜|이유|자세|설명|그럼|그러면|그래서|그거|그게|그건|이거|이게|이건|저거|끊어서|이야$|이었어|였어|한다면|[가-힣]면(?=[\s,.!?]|$)")
 _ABOUT = re.compile(r"\?|뭐|무슨|몇|누구|어디|언제|왜|했지|였지|더라|한다고|라고")
 _SAY = re.compile(r"(?:다시|한\s*번\s*더|한번더|그대로|또)\s*[가-힣 ]{0,8}(?:말|얘기|이야기|알려|보여|적어|써|읽|띄워)|(?:그거|그것|방금|아까)[^.?!]{0,12}(?:한\s*번\s*더|말|뭐|그거|얘기)|뭐라|못\s*(?:들|봤|봐)|안\s*(?:들|보)|놓쳤|요약|읽어|띄워|^\s*(?:응|뭐)?\s*\?\s*$|^\s*뭐\s*$")
@@ -169,10 +166,7 @@ def one_line(text: str) -> str:
 
 def _sees(ask: str, seen: str = "") -> bool:
     """앞에 쓴 글을 그대로 보시려는 말씀인가."""
-    see = _SEE.search(ask)
-    if see and seen and re.match(r"어딨|어디", see.group(0)) and any(w not in seen and w not in {"어디", "어딨", "있어", "있지", "있나", "갔어", "갔지", "아까", "방금"} for w in echo_say.topics(ask)):      # 56판: 「에어컨 리모컨 어디 있어」 는 앞 글을 찾으시는 말씀이 아니다
-        see = None
-    return bool(see or _READ.search(ask) and not _THING.search(ask) and len({w for w in echo_say.topics(ask) if w not in seen} - {"초안", "글을", "내용", "저장", "최종", "복사", "소리", "어떻", "하기", "하게", "보자", "볼까", "볼래", "볼게", "문구", "전체", "문장", "확인", "방금", "문자"}) <= 1)
+    return bool(_SEE.search(ask) or _READ.search(ask) and not _THING.search(ask) and len({w for w in echo_say.topics(ask) if w not in seen} - {"초안", "글을", "내용", "저장", "최종", "복사", "소리", "어떻", "하기", "하게", "보자", "볼까", "볼래", "볼게", "문구", "전체", "문장", "확인", "방금", "문자"}) <= 1)
 
 
 def _chat(t: str) -> bool:
@@ -271,11 +265,6 @@ def written(text: str) -> bool:
     return bool(ks) and (bool(_WRITE.search(ks[0]) or _NAMED.search(ks[0])) or any(asks(k) and (_SEND.search(k) or _ALSO.search(k)) for k in ks))
 
 
-def _first_named(text: str) -> bool:
-    k = next((u[2] for u in units(text) if not _chat(u[2])), "")
-    return bool(_WRITE.search(k) or _NAMED.search(k))
-
-
 def _trimmed(prev: str, text: str, ask: str) -> bool:
     """「전화번호 빼」 처럼 앞 글에서 몇 문장을 뺀 글인가: 말씀이 고침이거나 빠진 문장 이야기이고, 여쭙는 문장 말고도 남아 있다."""
     have = {u[2] for u in units(text)}
@@ -309,113 +298,15 @@ def real(rows, most: int = 3) -> list:
     return [r for r in rows if say_truth.clean(str(r[1])).strip() not in ("", *LINES)][:most]
 
 
-def stopped(rows) -> set:
-    """앱이 이 대화에서 「같은 말이 또 나와 멈췄습니다」 라고 한 답들. rows = 앞 답 (번호, 글, 그때 말씀, 그림) 새 것부터. 따로 적어 두지 않고 그 줄 바로 앞에 드린 답으로 셈한다."""
-    out, wait = set(), False
-    for r in rows:
-        t = say_truth.clean(str(r[1])).strip()
-        if t in near_say.STUCK:
-            wait = True
-        elif t and t not in LINES:
-            if wait:
-                out.add(t)
-            wait = False
-    return out
-
-
-# ---- 묻지도 시키지도 않으신 말씀(상태로 보는 나무람 — 말투 표가 아니다)
-_ACK = re.compile(r"^(?:응+|어+|네+|넵|예|그래|그렇구나|그렇군|아하|오+|와+|헐|대박|ㅇㅇ|ㅇㅋ|ㅋ+|ㅎ+|굿|오케이|오키|좋|고마|감사|고맙|땡큐|알겠|알았|알아들|이해했|수고|잘\s*(?:했|됐|먹|자|나왔|알)|맞아|맞네|맞다|그러자|그럴게|됐다|안녕|마음에|맘에|예쁘|이쁘|멋지|멋있|최고|훌륭|완벽|잘\s*있|다녀)")
-_HEAR = re.compile(r"다시|한\s*번(?:만)?\s*더|못\s*(?:들었|봤|읽었)|안\s*(?:들려|들렸|보여|보였)|놓쳤|뭐라(?!는\s*거)|뭐였|뭐더라|[랬했]지|^\s*(?:응|뭐)\s*\?*\s*$")      # 못 들으셨다는 말씀 · 되짚으시는 말씀
-_WHAT = re.compile(r"뭐|무엇|무슨|뭘|몇|며칠|언제|어디|누구|누가|어때|어떻|어떤|어떡|어쩌|어느|얼마|왜")
-_HUFF = re.compile(r"왜\s*(?:또|자꾸|이래|그래|이러|그러|맨날|계속)|왜\s*$|뭐(?:야|냐|니|래)|뭐\s*하(?:는|냐|자)|뭐라는\s*거|무슨\s*(?:말|소리)|그만\s*(?:좀\s*)?(?:해|하|$)|하지\s*(?:좀\s*)?마")      # 물음 꼴이지만 묻는 것이 없는 말
-_ORDER = re.compile(r"(?:줘|주세요|주라|봐|달라|부탁\S*|알려|말해|보자|하자|할까|을까|을래|할래|좀)[\s.!~?]*$")
-_OTHER_ONE = re.compile(r"(?:다른|딴|새로운)\s*(?:말|답|대답|얘기|이야기|소리|거|걸|것|게|메뉴|방법|데)(?![가-힣]{2})")      # 다른 것을 달라 하셨는데 글자 그대로 같은 답은 어느 때나 틀리다
-_ABOUT_TALK = re.compile(r"(?:말|답|답변|대답|소리|얘기|이야기)(?:을|이|만|좀)?\s*(?:또|자꾸|그만|계속|맨날)|(?:또|자꾸|그만|계속|맨날)\s*(?:그\s*)?(?:말|답|답변|대답|소리|얘기|이야기)")
-_STATE = re.compile(r"고프|고파|춥|추워|덥|더워|더운|졸려|졸리|졸린|잠이|피곤|아프|아파|아픈|심심|목마|힘들|지쳤|지친|외로|우울|어지러|(?:비|눈)(?:가|이)?\s*(?:오|온|와|왔)")      # 몸과 날씨 이야기 — 앞 답이 맞을 수 있다
-_SUBJ = re.compile(r"(?<![가-힣])(?!(?:말|답|답변|대답|소리|얘기|이야기|내용|기|귀|어이|이게|그게|네|내|니|제|뭐|또|같은|똑같은|다른|이런|그런|했던|하는|읽지도|듣지도)(?:이|가)?\s)[가-힣]+?(?:이|가|은|는|도)\s+[가-힣]")      # 무엇이 어떻다는 이야기
-_YOU = re.compile(r"[가-힣]+(?:냐|니)[\s?!.~]*$|^\s*(?:무슨\s*|혹시\s*|너\s*)?[가-힣]{1,5}(?:이)?야\s*\?+\s*$")
-_CHECK = re.compile(r"(?:되|돼|좋|괜찮|맞|있|없|춥|덥|비싸|멀|크|작|많|싸|늦|이르|[했갔왔됐])(?:냐|니)")
-
-
-_POINTS = re.compile(r"같은|똑같|했던|(?<![가-힣])(?:말|답(?!답)|대답|얘기|이야기|소리|딴소리|장난|정신)|반복|되풀이|읽(?:어|었|긴|고)|듣|알아\s*(?:들|먹)")      # 방금 나온 답이나 두뇌가 한 일을 가리키는 말. 「또 · 아까 · 이거」 는 살면서도 하시는 말이라 다른 이야기가 없을 때만
-_THING_OF = re.compile(r"(?<![가-힣])(?!말|답|대답|소리|얘기|이야기|정신|장난|귀|글|뜻|같은|똑같)[가-힣]+(?:을|를)\s")      # 무엇을 어떻게 하셨다는 이야기
-
-
-_EMPTY = re.compile(r"그러|이러|저러|그래|이래|저래|이런|그런|이거|그거|이게|그게|아니|아까|방금")      # 가리키기만 하고 이야기는 없는 말
-_PLAIN = set("또 왜 너 나 내 네 니 말 답 좀 다 더 뭐 아 하 진짜 그만 자꾸 계속 아니".split())
-
-
-def nags(ask: str, before: str, prev: str, twice: bool = False) -> bool:
-    """twice = 이 대화에서 되풀이가 이미 있었다 — 그때는 무엇을 가리키는지 분명하지 않은 말(「먹통이네」)도 나무라시는 말로 본다. 처음이면 「출출하네」 와 가르지 못하므로 답을 드린다.
-    되풀이한 답 바로 뒤에, 새로 묻거나 시키는 것도 없고 앞 이야기를 잇는 것도 아닌 짧은 말씀인가. 두뇌가 그 답을 두 번 내리 글자 그대로 또 했을 때만 쓴다(stuck)."""
-    t = str(ask or "").strip()
-    a = echo_say.norm(t)
-    if not a or len(a) > 22:
-        return False
-    if _BACK.search(t) and "잖" not in t or not re.search(r"제대로|똑바로", t) and _sees(t, f"{before} {prev}"):      # 앞 것이 낫다 · 써 드린 글을 보시겠다
-        return False
-    if _OTHER_ONE.search(t):
-        return True
-    if _ACK.match(t) or _HEAR.search(t) and not re.search(r"내\s*말", t) or near_say._SURE.search(t) and re.search(r"\?|맞|확실|정확", t) or re.search(r"말이야|말인데|(?:못|안)\s*\S+겠|면\s+\S|(?:은|는|도|지)[\s?.!~]*$", t) or echo_say.tail(t) or echo_say.status(t, prev):
-        return False
-    huff = bool(_HUFF.search(t))
-    if _WHAT.search(t) and not huff:
-        return False
-    if any(w in f"{before} {prev}" for w in near_say.topics(echo_say.topics(t))) and not _ABOUT_TALK.search(t):
-        return False
-    if ({re.sub(r"(?:을|를|이|가|은|는|도|에|로)$", "", w) or w for w in echo_say._WORD.findall(t)} - near_say._STOP - _PLAIN) & set(echo_say._WORD.findall(before)):      # 앞 물음과 같은 낱말(「차 키 어디 뒀지」 → 「또 차 키를 잃어버렸네」)
-        return False
-    if huff:
-        return not _SUBJ.search(t) or bool(re.search(r"뭐(?:야|냐|니|래)|뭐\s*하|뭐라는", t))
-    if _ORDER.search(t):
-        return False
-    if t.endswith("?") or re.search(r"(?:냐|니)[\s.!~]*$", t):
-        return bool(_YOU.search(t)) and not (_CHECK.search(t) and not re.search(r"듣고|내\s*말", t)) and not re.match(r"\s*(?:네|예|아니|맞)", prev) and not near_say.timely(t)
-    will = re.search(r"([가-힣])\s*(?:거야|거예요|거다|게)[\s.!~]*$", t)      # 「직원들 앞에서 읽을 거야」 — 하시려는 일
-    if will and _r(will.group(1)) or _STATE.search(t) or _SUBJ.search(t) or _THING_OF.search(t) or re.search(r"(?:야|아|어)\s*(?:하|되|돼|겠)|(?:는|은|인|던)데[\s.!~]*$|거든|때문|려고|겠|[가-힣](?:에서|한테|에게)\s|거기|여기|저기", t):      # 사정을 이르시는 말
-        return False
-    if re.search(r"(?<!니)다[\s.!~]*$", t) and not re.search(r"또|자꾸|같은|똑같", t):      # 「점심 시간이다」 — 혼자 이르시는 말. 방금 본 것에 하시는 말씀은 「…네 · …잖아」 꼴이다
-        return False
-    if not re.search(r"(?:네|아|어|야|해|다|라|마|고|까|려|래|쳐|져|워|봐|려|게|군|구나|냐)[\s.!~ㅡㅠ;^]*$", t) and [w for w in echo_say.topics(t) if not near_say._SURE.search(w) and not _EMPTY.match(w)]:      # 「참석 명단」 — 이름만 부르신 것은 달라는 말씀이다
-        return False
-    if not twice and not _POINTS.search(t) and [w for w in echo_say.topics(t) if not near_say._SURE.search(w) and not _EMPTY.match(w)]:
-        return False
-    told = bool(re.search(r"(?:다|네|요|어|아|여|해|워|려|파|데|지|군|걸|음)[\s.!~]*$", before or "")) and not (_WHAT.search(before) or _ORDER.search(before) or before.rstrip().endswith("?"))      # 바로 앞에도 묻지 않고 이야기를 하셨으면(「피곤하다」 → 「잠이 모자라」) 이어진 이야기다
-    return not told or bool(_ABOUT_TALK.search(before)) or bool(re.search(r"되풀이|반복", prev))
-
-
-_TIRED = re.compile(r"(?:얘기|이야기|소리|타령|말)(?:을|를|는|만|도|가|야|냐|네|잖|이|좀|\s)*(?:또|그만|몇\s*번|지겹|똑같|했|하네|하냐|하잖|말고|빼고|$)|그만|지겹|타령|몇\s*번째|말고|또\s.*(?:네|냐|야|니|잖아)[\s?.!~]*$")
-_ONE_NOT = "나내너네넌난또잘안못다좀걸거것뭐답말글때수일날더왜이그저곧꼭몇제한두세온할될된간줄뿐"
-
-
-def tired(ask: str) -> bool:
-    """그 이야기를 또 한다고 나무라시는 말인가. 「그 얘기 또 해 줘」 는 부탁이다."""
-    t = str(ask or "")
-    return bool(_TIRED.search(t)) and ("그만" in t or not re.search(r"(?:줘|주세요|줄래|주실래|줄\s*수)[\s?.!~]*\S{0,3}$", t))
-
-
-def reasks(ask: str, before: str, prev: str) -> bool:
-    """앱이 멈췄던 답의 이야기를 다른 말로 다시 물으시는가(「잔금 날짜 좀」) — 그러면 그 답을 드린다. 그 이야기를 들어 나무라시는 말(「또 월세 얘기네」)은 아니다."""
-    t, all_ = str(ask or ""), f"{before} {prev}"
-    if tired(t):
-        return False
-    ones = {w[0] for w in echo_say._WORD.findall(t) if (len(w) == 1 or len(w) == 2 and w[1] in "이가은는을를에도") and w[0] not in _ONE_NOT}      # 「목 아플 때」
-    return any(w in all_ for w in near_say.topics(echo_say.topics(t))) or any(re.search(rf"(?<![가-힣]){w}(?:[이가은는을를에도\s]|$)", all_) for w in ones)
-
-
 class Talk(echo_say.Echo):
     """한 말씀 동안 쓰는 견주기: 48판(통째로 같은 답) + 제안 되풀이 + 허락 뒤의 제안."""
 
-    def __init__(self, prev=(), ask: str = "", before: str = "", since=(), ran: bool = False, olds=None, halted=()):
-        """halted: 앱이 이 대화에서 이미 멈춘 답들(stopped) — 다시 달라고 하신 때가 아니면 그대로 다시 내지 않는다. since: 맨 앞(가장 새) 제안 뒤에 하신 말씀들(이번 것 빼고) · ran: 그 뒤로 도구가 돌았나 · olds: 앞 답들의 (그때 말씀, 답, 그림이 붙었나) — 새 것부터 FAR 개."""
-        self.olds, self.near, self.asked, self.facts = [], None, {}, {}
-        self.scold = [bool(_SCOLD.search(str(x or "")) or _MAD.search(str(x or "")) or near_say.SCOLD.search(str(x or ""))) for x in (ask, before)]
+    def __init__(self, prev=(), ask: str = "", before: str = "", since=(), ran: bool = False):
+        """since: 맨 앞(가장 새) 제안 뒤에 하신 말씀들(이번 것 빼고) · ran: 그 뒤로 도구가 돌았나."""
         prev = [p for p in (say_truth.clean(str(x)).strip() for x in prev) if p and p not in LINES][:3]
         self.keys, self.offers, self.plain = set(), [], []
         super().__init__(prev, ask, before)
-        if not prev and olds:                     # 새 방의 첫 말씀 — 앞 방의 마지막 답을 다시 달라 하셨을 수 있다
-            self.off = echo_say.wants_again(ask, before, " ".join(str(o[1]) for o in olds[:3]))
-        first, scold = prev[0] if prev else "", bool(_SCOLD.search(ask or "") or _MAD.search(ask or "") or near_say.SCOLD.search(ask or ""))
+        first, scold = prev[0] if prev else "", bool(_SCOLD.search(ask or "") or _MAD.search(ask or ""))
         self.yes = bool(first) and proposes(first) and not choice(first) and agrees(ask, first) and all(agrees(x, first) for x in since) and not ran
         self.late = bool(_URGE.search(ask or "")) and not ran      # 재촉하신 말씀
         self.act, self.first = bool(_DOING.search(first)), first
@@ -437,81 +328,19 @@ class Talk(echo_say.Echo):
         if not (self.off or self.soft or _BACK.search(ask or "") or _sees(ask or "", f"{before} {' '.join(prev)}") or any(x != say_guard.HARD for x in (say_guard.asked(ask), say_guard.asked(before)))) and not (
                 not scold and any(w in f"{before} {p}" for w in echo_say.topics(ask) for p in prev)):
             self.plain = [p for p in prev if p not in self.offers]
-        self._olds(ask, before, prev, olds if olds is not None else [(before if not i else "", p, False) for i, p in enumerate(prev)], scold)
         self.plans = bool(self.offers)
-        whose = {}                                # 그 답을 드린 때의 말씀들(새 것부터)
-        for q, p, _pic in olds or []:
-            whose.setdefault(say_truth.clean(str(p)).strip(), []).append(str(q or ""))
-        self.nag = bool(first) and len(echo_say.norm(first)) >= 10 and (scold or not (written(first) or near_say.WRITTEN.search(" ".join(whose.get(first, [before]))) or proposes(first))) and nags(ask, whose.get(first, [before])[0], first, bool(halted) or len(prev) > 1 and prev[1] == first)
-        self.must = {p for p in halted if not any(echo_say.wants_again(ask, q, p) and (not tired(ask) or echo_say.norm(ask) == echo_say.norm(q)) or not scold and reasks(ask, q, p) for q in whose.get(p, [""])) or p == first and self.nag}
-        held = self.must | ({first} if self.nag else set())
-        if held:                                  # 「아까 한 말 또 하네」 를 다시 달라는 말씀으로 듣지 않게
-            self.off, self.prev = False, self.prev + [p for p in held if p not in self.prev]
-        self._keys()
-        self.start()
-
-    def _olds(self, ask, before, prev, olds, scold):
-        """56판: 글자만 바꿔 또 하는지 견줄 앞 답들 [(답, 상관없는 말씀인가, 그림이 붙었나)]."""
-        ask, about = str(ask or ""), echo_say.topics(ask)
-        if self.off or _BACK.search(ask) or _sees(ask, f"{before} {' '.join(prev)}"):
-            return
-        for i, (q, p, pic) in enumerate(olds[:FAR]):
-            p = say_truth.clean(str(p)).strip()
-            self.asked[p] = str(q or "")
-            if echo_say.status(ask, p) or not i and echo_say.tail(ask) or i and (echo_say.norm(q) == echo_say.norm(ask) or about and about == echo_say.topics(q) or echo_say.core(ask) and echo_say.core(ask) == echo_say.core(q) or echo_say.recalls(ask, f"{q} {p}")):      # 그때와 같은 물음이면 같은 답이 맞다
-                self.prev, self.plain = [x for x in self.prev if x != p], [x for x in self.plain if x != p]
-                continue
-            own = near_say.topics(about)
-            away = not any(w in f"{q} {p}" for w in own)
-            hint = echo_say.topics(q)
-            self.facts.setdefault(p, (i, bool(own) and away and any(w in p for w in hint) and not proposes(p) and not near_say.WRITTEN.search(str(q or "")), bool(own) and away and not proposes(p) and not near_say.WRITTEN.search(str(q or ""))))
-            apart = scold or (not self.soft or near_say.other(ask)) and away and all(x == say_guard.HARD for x in (say_guard.asked(ask), say_guard.asked(q)))
-            apart = apart and not assent(ask) and (scold or not (proposes(p) or _first_named(p) and len(_kept(p)) < 3 or near_say.WRITTEN.search(str(q or ""))))      # 써 드린 글과 제안은 고쳐 드린 것일 때가 많다
-            self.olds.append((p, apart, bool(pic)))
-
-    def calm(self, drew: bool = False):
-        """그림을 부탁하신 답과 크롬 손의 답: 제안은 제 고리가 보고, 여기서는 보통 답의 되풀이만 본다. 방금 새로 그렸으면 앞 그림의 설명과 같아도 된다."""
-        self.offers, self.yes, self.late, self.plans = [], False, False, False
-        if drew:
-            pics = {p for p, _a, pic in self.olds if pic}
-            self.olds = [x for x in self.olds if not x[2]]
-            self.prev, self.plain = [p for p in self.prev if p not in pics], [p for p in self.plain if p not in pics]
-            self.must -= pics
-        self._keys()
-        self.start()
-
-    def again(self, text: str) -> str:
-        """글자만 바꿔 또 한 앞 답(없으면 빈 글)."""
-        about = echo_say.topics(self.ask)
-        return next((p for p, apart, _pic in self.olds if near_say.kind(p, text, self.ask, about, apart)), "")
-
-    def stuck(self, text: str) -> bool:
-        """두 번 물어도 앞 답이 또 나왔다 — 답 대신 사실 한 줄로 바꿀까. 두 번 다 같으면 그것이 맞는 답일 수 있고(「월세 언제 나가」 뒤의 「집세 내는 날이 언제지」), 맞는 답을 감추는 것이 되풀이보다 나쁘다.
-        그래서 이때뿐: 앱이 이미 멈춘 답(다시 달라고 하신 때 빼고) · 되풀이를 나무라신 말씀 · 묻지도 시키지도 않으신 짧은 말씀에 바로 앞 답을 두 번 내리 글자 그대로(nags) · 나무라신 바로 다음의 다른 물음 ·
-        겹치는 이야기가 하나도 없고 답이 그 물음의 꼴(때 · 값 · 곳 · 사람)도 아님. 낱말이 다르다는 것만으로는 바꾸지 않는다."""
-        t = text.strip()
-        if t in self.must or self.nag and t == self.first:
-            return True
-        p = t if t in self.facts else self.again(t)
-        if self.scold[0]:
-            return bool(p) or t in self.prev
-        if p not in self.facts:
-            return False
-        return self.facts[p][1] and self.scold[1] and not near_say.meets(self.ask, p) or self.facts[p][2] and near_say.misses(self.ask, p)
-
-    def _keys(self):
         self.keys = {k for p in self.offers + self.plain for k in _old(p)[1]}
         self.every = {k for p in self.offers + self.plain for k in _old(p)[0]}
+        self.start()
 
     def start(self):
         super().start()
         self.go = not (self.prev or self.offers)
-        self.near = near_say.Hold([p for p, _a, _p in self.olds] if not self.done else [])
         self._open, self._stop, self._new, self._at, self._ran = not self.keys, False, False, 0, []
 
     def free(self):
         """답이 끝났고 되풀이가 아니다 — 쥐고 있던 글을 내보낸다."""
-        self.go = self._open = self.near.go = True
+        self.go = self._open = True
 
     def _part(self, text: str) -> bool:
         """지금까지의 글을 쥐고 있어야 하나: 되풀이로만 이어지는 동안, 또는 끝에 되풀이가 붙는 동안."""
@@ -547,11 +376,11 @@ class Talk(echo_say.Echo):
             self._ran = self._ran + [u[2]] if u[2] in self.keys else []
 
     def wait(self, text: str) -> bool:
-        a, b = super().wait(text), self.near.wait(text)
-        return not self._open and self._part(text) or a or b
+        a = super().wait(text)
+        return not self._open and self._part(text) or a
 
     def kind(self, text: str) -> str:
-        """offer = 앞 제안을 또 함 · yes = 허락하셨는데 또 제안 · promise = 허락하셨는데 하겠다고만 · plain = 보통 답을 또 함 · near = 글자만 바꿔 또 함 · 빈 글 = 되풀이 아님."""
+        """offer = 앞 제안을 또 함 · yes = 허락하셨는데 또 제안 · promise = 허락하셨는데 하겠다고만 · plain = 보통 답을 또 함 · 빈 글 = 되풀이 아님."""
         t = text.strip()
         if any(_offer(p, t, self.ask) for p in self.offers):
             return "offer"
@@ -565,14 +394,10 @@ class Talk(echo_say.Echo):
         if super().same(t) and (not proposes(t) or draft(t)):
             return "plain"
         for p in self.plain:
-            if near_say.sure(self.ask, echo_say.topics(self.ask), p) and re.match(r"(?:네|예|맞|아니)", t):
-                continue
             reps, _ask, new, _fixed = compare(p, t)
-            if new and near_say.WRITTEN.search(self.asked.get(p, "")) and (not near_say.other(self.ask) or any(w not in p and w in t for w in echo_say.topics(self.ask))):
-                continue                          # 써 드린 글에 말씀하신 것을 더한 글(「전화번호가 없네」) — 다른 것을 물으신 말씀이면 본다
             if len({u[2] for u in reps}) >= NEED and (not new or p in t):
                 return "plain"
-        return "near" if t and self.again(t) else ""
+        return ""
 
     def same(self, text: str) -> bool:
         return bool(self.kind(text))
@@ -596,14 +421,8 @@ class Talk(echo_say.Echo):
             c = m.get("content")
             if m.get("role") == "assistant" and isinstance(c, str) and not m.get("tool_calls") and self.caught(c, text):
                 m = dict(m, content=one_line(c))
-            elif m.get("role") == "assistant" and isinstance(c, str) and not m.get("tool_calls") and self._away(c, text):
-                m = dict(m, content=near_say.first(c))      # 56판: 상관없는 말씀에 또 한 앞 답 — 본을 두고 물으면 또 베낀다
             out.append(m)
         return out
-
-    def _away(self, prev: str, text: str) -> bool:
-        p = say_truth.clean(str(prev)).strip()
-        return any(p == x and apart for x, apart, _pic in self.olds) and bool(near_say.kind(p, text, self.ask, echo_say.topics(self.ask), True))
 
     def caught(self, prev: str, text: str) -> bool:
         """이번에 되풀이로 잡힌 앞 제안인가."""
