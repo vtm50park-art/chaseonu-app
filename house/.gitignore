@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+house/data/
+house/config.json

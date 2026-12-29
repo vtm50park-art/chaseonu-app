@@ -1,0 +1,497 @@
+# -*- coding: utf-8 -*-
+"""손 — 두뇌가 부른 도구 하나를 실제로 돌린다. 도구마다 앱이 채워 줘야 하는 칸(첫 그림·끼운 모델 등)만 채우고, 결과는 그대로 돌려준다.
+
+되묻는 카드는 없다. 예외는 둘: 크레딧이 드는 원격 만들기(credit.py), 미성년 지키는 줄(kids.py).
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import secrets
+import shutil
+import struct
+import time
+import urllib.parse
+import urllib.request
+
+import conf
+import credit
+import kids
+import store
+from engine import progress_text
+from toolbox import REMOTE, Gone, Stopped, house_say, text_of
+
+IMG, VID, AUD = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"), (".mp4", ".webm", ".mov", ".mkv", ".m4v"), (".mp3", ".wav", ".m4a", ".ogg", ".flac")
+_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|/)[^\"'<>|*?\r\n\t]{1,400}?\.(?:png|jpe?g|webp|gif|mp4|webm|mov|mp3|wav|m4a)(?![\w])", re.I)
+_URL = re.compile(r"https://[^\s\"'<>)\]}\\]+?\.(?:png|jpe?g|webp|gif|mp4|webm|mov|mp3|wav|m4a)(?:\?[^\s\"'<>)\]}\\]*)?(?![\w])", re.I)
+MAKES = {"comfy_image", "comfy_video", "comfy_edit"}
+LONG_SEC = 7 * 86400
+
+
+def kind_of(name) -> str:
+    e = os.path.splitext(str(name).split("?")[0])[1].lower()
+    return "image" if e in IMG else "video" if e in VID else "audio" if e in AUD else "file"
+
+
+def image_size(path) -> list:
+    try:
+        with open(path, "rb") as f:
+            b = f.read(512 * 1024)
+        if b[:8] == b"\x89PNG\r\n\x1a\n":
+            return list(struct.unpack(">II", b[16:24]))
+        if b[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(b):
+                if b[i] != 0xFF:
+                    i += 1
+                    continue
+                if b[i + 1] in (0xC0, 0xC1, 0xC2):
+                    h, w = struct.unpack(">HH", b[i + 5:i + 9])
+                    return [w, h]
+                i += 2 + struct.unpack(">H", b[i + 2:i + 4])[0]
+    except (OSError, struct.error, IndexError):
+        pass
+    return [0, 0]
+
+
+class Files:
+    """화면에 보일 파일 장부. /media/<이름> 은 여기 적힌 것만 내준다(주소로 다른 파일을 부를 수 없다)."""
+
+    def __init__(self, db):
+        self.db = db
+
+    def add(self, path, title="") -> dict:
+        p = os.path.realpath(path)
+        r = self.db.one("SELECT * FROM files WHERE path=?", (p,))
+        if not r:
+            ext = os.path.splitext(p)[1].lower()
+            n = secrets.token_hex(12) + (ext if re.fullmatch(r"\.[a-z0-9]{1,8}", ext) else "")
+            self.db.x("INSERT INTO files(name,path,title,kind,created_at) VALUES(?,?,?,?,?)", (n, p, title or os.path.basename(p), kind_of(p), store.now()))
+            r = self.db.one("SELECT * FROM files WHERE name=?", (n,))
+        return {"id": r["name"], "name": r["title"], "kind": r["kind"], "url": "/media/" + r["name"], "path": r["path"]}
+
+    def get(self, name) -> dict | None:
+        r = self.db.one("SELECT * FROM files WHERE name=?", (str(name),))
+        return {"id": r["name"], "name": r["title"], "kind": r["kind"], "url": "/media/" + r["name"], "path": r["path"]} if r else None
+
+
+class Hands:
+    def __init__(self, cfg, db, box, eng, slots, shop, cards, files, log, mask, home):
+        self.cfg, self.db, self.box, self.eng, self.slots, self.shop, self.cards, self.files, self.log, self.mask, self.home = cfg, db, box, eng, slots, shop, cards, files, log, mask, home
+        self.picks = conf.old("model_slot")
+        try:      # 명령·크롬으로 받은 모델의 미성년 거르개 — 옛 앱의 것을 그대로(껍데기만 새로)
+            self.models = conf.old("model_pick").ModelPick(self, kids.find, set(), conf.old("child_mark"))
+        except Exception as e:  # noqa
+            self.models = None
+            log("model_pick_off", err=type(e).__name__)
+
+    # model_pick 이 부르는 자리
+    @property
+    def hub(self):
+        return self
+
+    def builtin_command(self, group):
+        return group, []
+
+    def client(self, key, group, args):
+        srv = self.box.servers[group]
+        return type("C", (), {"call": staticmethod(lambda fn, a, timeout=None: srv.call(fn, a))})
+
+    def hand_plan(self, fn, args, timeout=30):
+        return self.box.servers["comfy_hands"].call(fn, args).get("structuredContent") or {}
+
+    # ---------------------------------------------------------------- 부르기
+    def run(self, spec, args, turn, tell) -> dict:
+        """{ok, text(두뇌에게), summary(화면에), media:[주소]}. turn: {cid, text, stop, images:[경로]}"""
+        t0 = time.time()
+        try:
+            args = args if isinstance(args, dict) else {}
+            if spec["group"] == "home":
+                r = self.home[spec["name"]]["run"](args, turn)
+                r = r if isinstance(r, dict) else {"text": str(r)}
+                out = dict({"ok": True, "summary": "", "media": []}, **r)
+            else:
+                out = self._mcp(spec, {k: v for k, v in args.items() if not str(k).startswith("_")}, turn, tell)
+        except Stopped:
+            out = {"ok": False, "text": "주인이 멈췄습니다.", "summary": "멈춤", "media": []}
+        except Gone:
+            out = {"ok": False, "text": "도구가 도는 중에 꺼졌습니다. 다음에 부르면 다시 켜집니다. 방금 일이 됐는지는 확인해야 압니다.", "summary": "도구가 꺼짐", "media": []}
+        except Exception as e:  # noqa
+            say = str(e) if type(e).__name__ in ("Say", "ValueError") and "가" <= str(e)[:1] <= "힣" else f"도구가 도는 중에 멈췄습니다({type(e).__name__}: {str(e)[:200]})"
+            out = {"ok": False, "text": say, "summary": say[:80], "media": []}
+        out["text"], out["summary"] = self.mask(out["text"]), self.mask(re.sub(r"\s+", " ", str(out.get("summary") or out["text"]))[:200])
+        self.log("tool", name=spec["name"], ok=int(out["ok"]), sec=round(time.time() - t0, 1))
+        return out
+
+    def _mcp(self, spec, args, turn, tell) -> dict:
+        g, name, stop = spec["group"], spec["name"], turn["stop"]
+        srv, say = self.box.servers[g], lambda p: tell(progress_text(p) if isinstance(p, dict) else str(p))
+        paid = g in REMOTE and credit.paid(g, name)
+        no = self._kids(g, name, args, turn, paid)
+        if no:
+            return {"ok": False, "text": no, "summary": no, "media": []}
+        if paid:
+            what = re.sub(r"\s+", " ", str(args.get("prompt") or args.get("text") or args.get("script") or ""))[:300]
+            line = f"{name}" + (f" · {args.get('model')}" if args.get("model") else "") + (f" · {what}" if what else "")
+            if not self.cards.ask(turn["cid"], self.box.labels.get(g, g), self.mask(line), credit.estimate(self.cfg, srv, g, name, args), stop):
+                return {"ok": False, "text": "주인이 이 크레딧은 쓰지 말자고 했다. 다른 길로 한다.", "summary": "안 함", "media": []}
+        fn = getattr(self, "_do_" + name, None) if g in ("comfy_image", "comfy_video", "comfy_hands", "model_hands", "pc_hands", "browser_hands", "memory_shelf") else None
+        if fn:
+            res = fn(srv, args, turn, say)
+        elif spec.get("two"):
+            res = self._two(srv, name, args, stop, say)
+        else:
+            if name == "eleven_tts" and not args.get("voice_id"):
+                args["voice_id"] = self.slots.now()["voice"]
+            res = srv.call(name, args, stop, say)
+        if stop.is_set() and res.get("isError"):
+            raise Stopped()
+        sc = res.get("structuredContent") if isinstance(res.get("structuredContent"), dict) else {}
+        text = house_say(g, text_of(res) or str(sc.get("summary") or "(결과 글 없음)"), bool(res.get("isError")))
+        media = self._media(g, name, text, sc, turn.get("t0") or time.time())
+        return {"ok": not res.get("isError"), "text": text, "summary": text if text == kids.SAY else house_say("comfy_hands", str(sc.get("summary") or text.split("\n")[0]), False), "media": [m["url"] for m in media], "files": media}
+
+    def _two(self, srv, name, args, stop, say) -> dict:
+        """계획(plan) → 실행(run) 두 걸음짜리 도구를 한 번에."""
+        plan = srv.call(name, dict(args, mode="plan"), stop, say)
+        sc = plan.get("structuredContent") or {}
+        card = sc.get("card") if isinstance(sc.get("card"), dict) else sc
+        pid = card.get("plan_id") or sc.get("plan_id")
+        if plan.get("isError") or not pid:
+            return plan
+        return srv.call(name, dict(args, mode="run", plan_id=pid, **({"output_name": card["output_name"]} if card.get("output_name") else {})), stop, say)
+
+    # ---------------------------------------------------------------- 미성년 지키는 줄
+    def _kids(self, g, name, args, turn, paid) -> str:
+        words = kids.words_in(args)
+        if name in MAKES or paid or g in REMOTE and not re.search(r"(?i)(^|_)(list|get|search|query|status)(_|$)", name) or g == "my_tools" or g in (x.get("id") for x in self.cfg.get("mcp_servers") or []):
+            if kids.sexual_minor(words) or name in MAKES and (kids.model_text(words) or kids.sexual_minor(turn.get("text"), 80)):
+                return kids.SAY
+        elif name in ("pc_run", "pc_write_file", "comfy_setup", "gmail_send", "gmail_draft", "drive_upload") and kids.sexual_minor(words, 80):
+            return kids.SAY
+        if name == "pc_run" and self.models and self.models.child_cmd(str(args.get("command") or ""), args.get("cwd")):
+            return kids.SAY_MODEL
+        if name in ("browser_open", "browser_click", "browser_download"):
+            return self._kids_page(name, args)
+        return ""
+
+    def _kids_page(self, name, args) -> str:
+        """크롬으로 모델 파일을 받는 길 — 옛 앱의 child_block 과 같은 규칙."""
+        url, names, page = str(args.get("url") or ""), [], ""
+        if name != "browser_open":
+            if name == "browser_click" and not getattr(self, "near_models", False):
+                return ""
+            try:
+                sc = self.box.servers["browser_hands"].call("_peek", dict(args, fn=name, _free=True)).get("structuredContent") or {}
+            except Exception:  # noqa — 못 물어봤으면 누르는 쪽의 거르개가 다시 본다
+                return ""
+            f = sc.get("facts") or {}
+            url, names, page = str(f.get("href") or ""), [*(f.get("labels") or []), sc.get("title")], str(sc.get("url") or "")
+        return self.child_block(url, names, page)
+
+    def child_block(self, url, names=(), page="") -> str:
+        u = urllib.parse.unquote(str(url or ""))
+        path = urllib.parse.urlsplit(u).path.lower()
+
+        def civ(x):
+            return bool(re.match(r"(?i)https://(www\.)?civitai\.(com|red|green)/", x))
+        ask = str(url or "") if civ(u) and "/api/download/models/" in path else str(page) if civ(str(page)) and re.search(r"/models/\d+", str(page)) else ""
+        if not (ask or path.endswith(kids.find.EXTS) or civ(str(page))):
+            return ""
+        if kids.model_text(u, page, *names):
+            return kids.SAY_MODEL
+        if ask:
+            try:
+                if self.hand_plan("comfy_setup", {"action": "download_model", "url": ask, "_child": True}).get("child") is True:
+                    return kids.SAY_MODEL
+            except Exception:  # noqa — 표시를 못 읽은 것
+                pass
+        return ""
+
+    def _look_new(self, stop) -> str:
+        """그 사이 모델 폴더에 새로 들어온 파일을 본다(표시된 것은 그림·영상 도구가 쓰지 않는다)."""
+        try:
+            return self.models.mark_line(self.models.look_new(stop)) if self.models else ""
+        except Exception:  # noqa
+            return ""
+
+    # ---------------------------------------------------------------- 도구마다
+    def _do_pc_run(self, srv, a, turn, say):
+        a.pop("summary", None)
+        if self.models:
+            try:
+                self.models.saw()
+            except Exception:  # noqa
+                pass
+        r = srv.call("pc_run", dict(a, _timeout=LONG_SEC), turn["stop"], say)
+        if self.models and self.models.fetches(str(a.get("command") or ""), a.get("cwd")):
+            line = self._look_new(turn["stop"])
+            if line:
+                r.setdefault("content", []).append({"type": "text", "text": line})
+        return r
+
+    def _engine_on(self, turn, say):
+        why = self.eng.comfy(turn["stop"], say)
+        if turn["stop"].is_set():
+            raise Stopped()
+        if why:
+            raise RuntimeError(why)
+        self._look_new(turn["stop"])
+
+    def _loras(self, a) -> list:
+        got = a.get("loras") if isinstance(a.get("loras"), list) and a["loras"] else None
+        return got or [{"name": x["key"].split("/", 1)[1], "strength": x["strength"]} for x in self.slots.now()["loras"]]
+
+    def _do_comfy_image(self, srv, a, turn, say):
+        self._engine_on(turn, say)
+        prompt, s, now = str(a.get("prompt") or ""), str(turn.get("text") or ""), self.slots.now()
+        ci = conf.old("comfy_image")
+        person = ci.is_person(prompt, a.get("subject"))
+        job = self.picks.job_of(s, prompt, person)
+        toon = job == "toon" or bool(self.picks._TOON.search(s + " " + prompt))
+        pick = now["image_art"] if toon else now["image_person"] if person else now["image_real"]
+        pick = pick or now["image_real"]
+        words = [w for x in now["loras"] for w in [x.get("trigger")] if w and w.lower() not in prompt.lower()] if not a.get("loras") else []
+        x = self._own(pick)
+        if x:      # 옛 그림 도구에 틀이 없는 계열이거나 틀을 새로 가져온 모델
+            return self._draw_own(x, dict(a, prompt=", ".join([*words, prompt])), turn, say)
+        call = dict(a, prompt=", ".join([*words, prompt]), _say=s, loras=self._loras(a))
+        if pick:
+            call["_pick"] = pick
+        return srv.call("comfy_image", call, turn["stop"], say)
+
+    def _own(self, key):
+        """이 모델은 새 집의 틀로 그리나. 아니면 None(옛 도구가 그대로 그린다)."""
+        if not key:
+            return None
+        x = next((y for y in self.shop.shelf(False) if y["key"] == key), None)
+        return x if x and not self.shop.old_way(x) else None
+
+    def _draw_own(self, x, a, turn, say) -> dict:
+        import draw
+        import flows
+        try:
+            wf, e = self.shop.flow_of(x), self.shop.entry(x)
+            video, img = x["kind"] == "video", ""
+            if flows.I in as_json(wf):
+                p = self._first_image(a.get("image"), turn)
+                if not p:
+                    return {"isError": True, "content": [{"type": "text", "text": "이 모델은 첫 그림이 있어야 한다. comfy_image 로 한 장 그린 뒤 다시 부른다(그 그림이 첫 그림이 된다)."}]}
+                img = self.shop.runner.upload(p)
+            base = 512 if e["family"] == "SD 1.5" else 1024
+            rw, rh = (int(v) for v in re.fullmatch(r"(\d+)\s*[:x/]\s*(\d+)", str(a.get("aspect_ratio") or a.get("ratio") or ("16:9" if video else "1:1"))).groups())
+            area = 832 * 480 if video else base * base
+            w = max(256, round((area * rw / rh) ** 0.5 / 32) * 32)
+            size, fps, step = (w, max(256, round(area / w / 32) * 32)), {"LTX": 25, "Hunyuan 영상": 24, "Mochi": 24}.get(e["family"], 24 if e["sub"] == "5b" else 16), {"LTX": 8, "Mochi": 6}.get(e["family"], 4)
+            length = max(1, round(float(a.get("seconds") or 5) * fps / step)) * step + 1 if video else None
+            loras, out = [(l["name"], float(l.get("strength") or 0.8)) for l in self._loras(a)] if not video or a.get("loras") else [], []
+            for _ in range(1 if video else max(1, min(4, int(a.get("count") or 1)))):
+                out += self.shop.runner.run(flows.fill(wf, str(a.get("prompt") or ""), seed=secrets.randbelow(1 << 48), image=img, size=size, length=length, loras=loras), turn["stop"], say)
+        except flows.Need as err:
+            return {"isError": True, "content": [{"type": "text", "text": str(err)}]}
+        except draw.Halt as err:
+            if err.code == "stop":
+                raise Stopped() from None
+            return {"isError": True, "content": [{"type": "text", "text": err.say}]}
+        except (AttributeError, ValueError):
+            return {"isError": True, "content": [{"type": "text", "text": "비율은 16:9 꼴로, 길이는 초로 적는다."}]}
+        names = [os.path.basename(p) for p in out]
+        return {"content": [{"type": "text", "text": f"「{x['name']}」 로 {'영상' if video else '그림'} {len(out)}개를 만들었다: " + ", ".join(names)}],
+                "structuredContent": {"summary": f"{x['name']} · {len(out)}개", ("videos" if video else "images"): [{"name": n} for n in names]}}
+
+    def _first_image(self, name, turn) -> str:
+        n = os.path.basename(str(name or "").strip())
+        if n.lower() == "none":
+            return ""
+        t = self.cfg["tools"]
+        if n and n.lower() != "last":
+            f = self.files.get(n)
+            for p in ([f["path"]] if f else []) + [str(name)] + [os.path.join(d, n) for d in (t["images_dir"], self.cfg["attach_dir"], self.cfg["media_edit"]["out_dir"])]:
+                if os.path.isfile(p) and kind_of(p) == "image":
+                    return p
+        return next((p for p in reversed(turn["images"]) if os.path.isfile(p)), "")
+
+    def _near(self, path, *roots) -> str:
+        """그림 도구가 읽는 폴더 밖의 사진은 붙인 파일 폴더로 베껴 준다."""
+        r = os.path.realpath(path)
+        if any(r.startswith(os.path.realpath(d) + os.sep) for d in roots):
+            return r
+        q = os.path.join(self.cfg["attach_dir"], "first_" + secrets.token_hex(6) + os.path.splitext(r)[1].lower())
+        shutil.copyfile(r, q)
+        return os.path.realpath(q)
+
+    def _do_comfy_video(self, srv, a, turn, say):
+        self._engine_on(turn, say)
+        t, s, now, stop = self.cfg["tools"], str(turn.get("text") or ""), self.slots.now(), turn["stop"]
+        if a.get("video"):
+            v = os.path.basename(str(a["video"]))
+            f = self.files.get(v)
+            v = os.path.basename(f["path"]) if f else v
+            if v.lower() == "last":
+                v = max((n for n in os.listdir(t["videos_dir"]) if n.startswith("cv_")), key=lambda n: os.path.getmtime(os.path.join(t["videos_dir"], n)), default="")
+            return srv.call("comfy_video", {"prompt": str(a.get("prompt") or ""), "video": v}, stop, say)
+        x = self._own(now["video"])
+        if x:
+            return self._draw_own(x, a, turn, say)
+        img = self._first_image(a.get("image"), turn)
+        img = self._near(img, t["images_dir"], self.cfg["attach_dir"], self.cfg["media_edit"]["out_dir"]) if img else ""
+        pick = {"_pick": now["video"]} if now["video"] else {}
+        plan = srv.call("comfy_video", {"_plan": True, "_text": s, "_image": bool(img), "_image_wh": image_size(img) if img else [0, 0], "_video": False, "aspect_ratio": a.get("aspect_ratio"), "seconds": a.get("seconds"),
+                                        "quality": a.get("quality"), "finish": a.get("finish") is True, **pick}, stop, say)
+        p = plan.get("structuredContent") or {}
+        if plan.get("isError") or not p.get("jobs"):
+            return plan
+        if p.get("need_image"):
+            return {"isError": True, "content": [{"type": "text", "text": "이 영상 모델은 첫 그림이 있어야 합니다. comfy_image 로 한 장 그린 뒤 다시 부르세요(그 그림이 첫 그림이 됩니다)."}]}
+        lack = [x for x in p.get("missing") or [] if x != "finish"]
+        if lack:
+            return {"isError": True, "content": [{"type": "text", "text": f"영상 모델이 아직 없습니다. comfy_setup(action=download_video_models, sets={lack[0]}) 로 받은 뒤 다시 부르세요."}]}
+        out, text = None, list(p.get("notes") or [])
+        for j in p["jobs"]:
+            r = srv.call("comfy_video", {"mode": j["mode"], "ratio": j["ratio"], "seconds": j["seconds"], "prompt": str(a.get("prompt") or s), "_image": img, "finish": bool(p.get("finish")), "loras": self._loras(a) if a.get("loras") else [], **pick}, stop, say)
+            if r.get("isError"):
+                return r
+            text.append(text_of(r))
+            if out:
+                out["structuredContent"]["videos"] += (r.get("structuredContent") or {}).get("videos") or []
+            else:
+                out = r
+        out["content"] = [{"type": "text", "text": "\n".join(text)}]
+        return out
+
+    def _do_comfy_edit(self, srv, a, turn, say):
+        self._engine_on(turn, say)
+        img = self._first_image(a.pop("image", ""), turn)
+        if not img:
+            return {"isError": True, "content": [{"type": "text", "text": "고칠 사진이 이 대화에 없습니다."}]}
+        prep = conf.old("auto_prep")
+        r = prep.ensure_edit_workflow(self.cfg["tools"], self.log)
+        if not r["ok"]:
+            return {"isError": True, "content": [{"type": "text", "text": prep.edit_fail_text(r["tried"])}]}
+        a.pop("summary", None)
+        return srv.call("comfy_edit", dict(a, _image=self._near(img, self.cfg["attach_dir"])), turn["stop"], say)
+
+    def _do_comfy_setup(self, srv, a, turn, say):
+        a.pop("summary", None)
+        return srv.call("comfy_setup", a, turn["stop"], say)
+
+    def _do_model_find(self, srv, a, turn, say):
+        if a.get("pick") and not a.get("query"):
+            return {"isError": True, "content": [{"type": "text", "text": "받기는 store_get 에 표의 주소를 넣어 부르세요."}]}
+        a.pop("pick", None)
+        return srv.call("model_find", a, turn["stop"], say)
+
+    def _do_brain_model(self, srv, a, turn, say):
+        act = str(a.get("action") or "status")
+        if act in ("list", "status"):
+            r = srv.call("brain_model", a, turn["stop"], say)
+            r["content"] = [{"type": "text", "text": f"지금 두뇌: {self.slots.now()['brain']}\n" + "\n".join(f"- {b['name']} ({b['size'] / 1024 ** 3:.1f}GB)" for b in self.eng.brains())}]
+            return r
+        if act == "switch_back":
+            old = next((x["brain"] for x in reversed(self.db.getj("slots_back", []) or []) if x.get("brain") and x["brain"] != self.slots.now()["brain"]), "")
+            ok, line = self.shop.use(old)[:2] if old else (False, "되돌릴 옛 두뇌가 없습니다")
+        else:
+            have = next((b["name"] for b in self.eng.brains() if b["name"].lower() == str(a.get("model") or "").lower()), "")
+            if have:
+                ok, line = self.shop.use(have)[:2]
+            else:
+                m = conf.old("model_ops").norm_model(a.get("model"))
+                ref = m[6:].split(":") if m.startswith("hf.co/") else None
+                j = (self.shop.get("hf", ref[0], next(iter(ref[1:]), "") if ref[1:] and ref[1].lower().endswith(".gguf") else "", True, "brain") if ref else self.shop.get("ollama", m, "", True))["job"]
+                ok, line = True, f"「{j['name']}」 받기를 시작했습니다(받기 {j['id']}번). 다 받으면 시험해 보고 저절로 갈아 끼웁니다"
+        return {"isError": not ok, "content": [{"type": "text", "text": line}]}
+
+    def _do_comfy_install(self, srv, a, turn, say):
+        r = self.eng.install(a, turn["stop"], say)
+        self.box.reargs()
+        return {"isError": not r["ok"], "content": [{"type": "text", "text": r["text"]}], "structuredContent": r["sc"]}
+
+    def _do_brain_compare(self, srv, a, turn, say):
+        """같은 물음 셋을 두 두뇌에게 물어 답과 걸린 시간을 나란히."""
+        new, now = str(a.get("model") or ""), self.slots.now()["brain"]
+        if a.get("kind") in ("image", "video"):
+            return {"isError": True, "content": [{"type": "text", "text": "그림·영상 모델은 shelf_use 로 끼운 뒤 같은 설명으로 한 장씩 뽑아 견주세요."}]}
+        if not any(b["name"] == new for b in self.eng.brains()):
+            return {"isError": True, "content": [{"type": "text", "text": "먼저 store_get 으로 받아야 견줄 수 있습니다."}]}
+        out = []
+        for q in ("서울에서 부산까지 기차로 갈 때 챙길 것 세 가지를 짧게 적어 주세요.", "17 × 23 은 얼마인가요? 숫자만 적어 주세요.", "비 오는 저녁 골목을 두 문장으로 그려 주세요."):
+            for m in (now, new):
+                if turn["stop"].is_set():
+                    raise Stopped()
+                say(f"{m} 에게 묻는 중")
+                t0 = time.time()
+                r = self.eng.ollama("/api/chat", "POST", {"model": m, "stream": False, "messages": [{"role": "user", "content": q}], "options": {"num_predict": 300, "num_ctx": int(self.cfg["num_ctx"])}}, 1800)
+                out.append(f"[{m}] {q}\n{(r.get('message') or {}).get('content', '').strip()[:600]}\n({time.time() - t0:.0f}초)")
+        return {"content": [{"type": "text", "text": "\n\n".join(out)}], "structuredContent": {"summary": "두 두뇌를 나란히 재 봄"}}
+
+    def _do_memory_find(self, srv, a, turn, say):
+        return srv.call("memory_find", dict(a, here=turn["cid"], before=turn.get("mid")), turn["stop"], say)
+
+    def __getattr__(self, name):
+        if name.startswith("_do_browser_"):      # 크롬 손: 「확인 카드 없음」 으로 부른다(그 도구의 _free)
+            fn = name[4:]
+
+            def go(srv, a, turn, say):
+                r = srv.call(fn, dict(a, _free=True), turn["stop"], say)
+                sc = r.get("structuredContent") or {}
+                self.near_models = bool(re.search(r"(?i)civitai\.|huggingface\.co", str(sc.get("url") or "")))
+                return r
+            return go
+        raise AttributeError(name)
+
+    # ---------------------------------------------------------------- 결과의 그림·영상·소리
+    def _media(self, g, name, text, sc, t0) -> list:
+        t, paths, out = self.cfg["tools"], [], []
+        for d, key in ((t["images_dir"], "images"), (t["videos_dir"], "videos"), (self.cfg["connectors"]["elevenlabs"]["audio_dir"], "files"), (t["browser_download_dir"], "files")):
+            for x in sc.get(key) or [] if isinstance(sc.get(key), list) else []:
+                n = x.get("name") if isinstance(x, dict) else x
+                if isinstance(n, str) and n:
+                    paths.append(os.path.join(d, os.path.basename(n)))
+        if sc.get("output_name"):
+            paths.append(os.path.join(str(sc.get("output_dir") or self.cfg["media_edit"]["out_dir"]), os.path.basename(str(sc["output_name"]))))
+        if isinstance(sc.get("shot"), str) and sc["shot"]:
+            paths.append(os.path.join(t["browser_shots_dir"], os.path.basename(sc["shot"])))
+        if isinstance(sc.get("path"), str):
+            paths.append(sc["path"])
+        if g in ("pc_hands", "my_tools", "google") or g in (x.get("id") for x in self.cfg.get("mcp_servers") or []):      # 이번에 새로 생긴 파일만
+            for m in _PATH.finditer(text):
+                try:
+                    if os.path.getmtime(m.group(0)) >= t0 - 2:
+                        paths.append(m.group(0))
+                except OSError:
+                    continue
+        for p in dict.fromkeys(paths):
+            if os.path.isfile(p) and kind_of(p) != "file" and len(out) < 24:
+                out.append(self.files.add(p))
+        if g in REMOTE and not re.search(r"(?i)list|config|options|template", name):
+            for u in dict.fromkeys(m.group(0) for m in _URL.finditer(text.replace("\\/", "/"))):
+                if len(out) < 12:
+                    out.append(self._bring(u))
+        return out
+
+
+    def _bring(self, u) -> dict:
+        """바깥 서비스가 만든 그림·영상은 이 집 폴더로 가져와 건다(주소가 만료돼도 남는다). 못 가져오면 주소만."""
+        name = re.sub(r"[^\w.\-]", "_", os.path.basename(urllib.parse.urlsplit(u).path))[-80:]
+        d = os.path.join(self.cfg["attach_dir"], "바깥")
+        p = os.path.join(d, secrets.token_hex(4) + "_" + name)
+        try:
+            os.makedirs(d, exist_ok=True)
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "chaseonu-house"}), timeout=60) as r, open(p, "xb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            return self.files.add(p, name)
+        except (OSError, ValueError):
+            if os.path.isfile(p):
+                os.remove(p)
+            return {"url": u, "kind": kind_of(u), "name": name, "path": ""}
+
+
+def mime(path) -> str:
+    return {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2", ".json": "application/json", ".md": "text/plain; charset=utf-8"}.get(
+        os.path.splitext(path)[1].lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+
+def as_json(o) -> str:
+    return json.dumps(o, ensure_ascii=False)

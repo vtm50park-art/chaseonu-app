@@ -29,3 +29,77 @@ C = `{id, service, what, estimate, state:"wait"|"ok"|"no"}`
 - 두뇌가 도구를 부르면 바로 돌리고 결과를 그대로 돌려준다. 되묻기·확인 카드·횟수 제한·답 고치기 없음. 끝은 두뇌가 도구 없이 답할 때, 또는 주인이 「멈춤」을 누를 때.
 - 남기는 것 넷: ① 아이(미성년) 지키는 줄(도구 모듈에 이미 있는 것 그대로) ② 유료 크레딧 만들기만 승인 카드 ③ 비밀번호·열쇠를 화면과 기록에서 가림 ④ 똑같은 토막이 12번 넘게 이어지면 그 답의 생성만 끝냄.
 - 그 밖의 막는 것, 지켜보는 것, 새로 여쭙는 것을 넣지 않는다.
+
+---
+# 둘째 장 — 창고와 인테리어 (집의 중심 기능)
+
+**차선우가 스스로 찾고, 받고, 자리에 놓고, 바로 갈아 끼운다.** 주인은 말로 시켜도 되고 화면에서 눌러도 된다. 두 길은 같은 함수를 쓴다.
+
+## 창고: 허깅페이스 · 씨비타이
+| 길 | 하는 일 |
+|---|---|
+| GET /api/store/search?site=hf|civitai|all&q=&kind=&sort=&cursor= | 찾기. `{items:[{site,ref,name,by,kind,base,size,downloads,likes,thumb,licence,url,have:bool}],cursor}` |
+| GET /api/store/item?site=&ref= | 판·파일·예시 그림·추천 설정. 파일마다 `{file,size,fits:"좋음"|"빠듯"|"큼",why}` |
+| POST /api/store/get {site,ref,file?,use?} | 받기. 파일을 안 고르면 이 PC 에 맞는 것을 고른다. 주소를 그대로 붙여 넣어도 된다 |
+| GET /api/store/jobs | 받는 중 목록 `{id,name,got,total,speed,left,state}` · 흐름은 GET /api/events(SSE) 의 `job` |
+| POST /api/store/jobs/{id} {do:"pause"|"resume"|"cancel"} | 멈춤·이어받기·취소 |
+| GET /api/shelf | 가진 모델 전부 `[{id,name,kind,size,site,thumb,used_by,trigger,note}]` |
+| PATCH /api/shelf/{id} · POST /api/shelf/{id}/use {slot} · POST /api/shelf/{id}/remove | 이름표·끼우기·빼기(빼면 휴지통 자리로, 되돌릴 수 있음) |
+| GET/PUT /api/keys | 사이트 열쇠 넣기. 돌려줄 때는 있다/없다만 |
+
+- 종류: 두뇌(GGUF → 올라마), 그림 모델, 영상 모델, LoRA, VAE, 글 인코더, 확대, ControlNet, 임베딩, ComfyUI 워크플로. 받은 뒤 알맞은 자리에 스스로 놓고, 모자란 짝(VAE·인코더 등)이 있으면 같이 받는다.
+- 끊기면 받던 데서 이어 받는다. 껐다 켜도 이어진다. 크기와 지문(SHA256)이 맞는지 본다. 여러 개를 나란히 받는다.
+- 다 받으면 엔진 목록을 새로 읽혀 껐다 켜지 않고 바로 쓴다.
+- 두뇌에게도 같은 도구를 준다: `store_search` `store_get` `shelf_list` `shelf_use` `shelf_remove`.
+
+## 자리(slot)
+두뇌 / 보는 눈 / 그림(실사·그림체·인물) / LoRA 여러 장(세기) / 영상 / 확대 / 목소리. 한 벌을 이름 붙여 저장하고 한 번에 갈아입는다: GET·POST /api/sets, POST /api/sets/{id}/use.
+
+## 인테리어
+| 길 | 하는 일 |
+|---|---|
+| GET/PUT /api/look | `{theme,accent,bg:{kind,url,dim,blur},font,scale,density,radius,motion,name,avatar,greeting,layout,css}` 바꾸면 모든 창에 바로 |
+| GET/POST /api/looks · POST /api/looks/{id}/use | 꾸밈 저장·불러오기·되돌리기 |
+
+- 두뇌 도구 `look_get` `look_set`: 「방을 더 어둡고 웅장하게」라고 말하면 차선우가 스스로 바꾼다. 배경 그림도 스스로 그려 건다.
+- 차선우가 자기 도구를 새로 만들고(my_tools) 성격·기억·도구 묶음을 바꾸는 것도 화면과 말 양쪽에서.
+- 꾸밈을 잘못 바꿔도 화면은 늘 다시 열린다: 주소 끝에 `?plain` 이면 기본 꾸밈.
+
+---
+# 셋째 장 — 첫 만남과 가르치기
+
+집은 비어 있는 채로 시작한다. 이름 · 성격 · 말투 · 부르는 말은 주인이 정한다. 옛 대화나 옛 기억을 불러오는 단추는 없다.
+
+| 길 | 하는 일 |
+|---|---|
+| GET/PUT /api/hello | `{done,name,call_me,tone,traits,about}` 모두 글. 한 칸이라도 적으면 done 이 된다. `{done:true}` 만 보내면 건너뛰기 |
+| GET /api/learned | 배운 것 전부 `[{id,kind,label,text,source:"owner"|"self",from,path,state,files,time}]` 저절로 배운 것도 같이 보인다 |
+| POST /api/learned | `{text,kind}` 말로 · `{path}` 이 PC 의 폴더나 파일 · `{file:fileId}` 화면에서 올린 자료 → `{ok,item}` |
+| PATCH·DELETE /api/learned/{id} | 고치기 · 지우기. 지우면 다음 말씀부터 쓰이지 않는다 |
+
+- kind: `taste` 취향 · `way` 일하는 법 · `remember` 기억할 것 · `folder` 자료.
+- 두뇌 도구: `learn_add` `learn_list` `learn_forget`, 자기소개 칸은 `self_set`.
+- 배운 것은 이번 말씀과 이어지는 것만 골라 **말씀 뒤**에 짧게 붙는다. 앞부분(성격 · 도구 설명)은 늘 같은 글자라 두뇌가 다시 읽지 않는다. 지금 시각도 맨 뒤에 붙는다.
+- 가르칠 때마다 `/api/events` 에 `learned`, 첫 만남이 바뀌면 `hello`.
+
+## 앞 두 장에 덧붙은 길
+| 길 | 하는 일 |
+|---|---|
+| GET /api/store/check?site=&ref=&file= | 받기 전에 먼저 보기 `{ok,need,name,size,kind,family,folder}` |
+| GET /api/store/thumb?url= | 바깥 예시 그림을 집을 거쳐 |
+| POST /api/shelf/{id}/flow {file} | 작업 틀 가져오기(워크플로 json · ComfyUI 가 만든 PNG) |
+| GET /api/shelf?trash=1 · POST /api/shelf/{id}/restore | 휴지통 보기 · 되돌리기 |
+| GET /api/slots | 자리마다 끼워진 것 |
+| GET/POST /api/my_tools · DELETE /api/my_tools/{이름} | 두뇌가 만든 도구 |
+| POST /api/connect/{서비스} {key?} · GET /api/connect | 바깥 도구 잇기. 로그인 주소를 주면 화면이 연다 |
+
+- `need` = `{what:"key"|"agree"|"disk",site,do,label,url}`: 사람이 할 일 하나. `do` 는 그대로 보이면 되는 한 줄. 마치면 집이 알아채고 스스로 이어 받는다(그동안 job.state 는 `pause`).
+- job.state: `wait` `run` `pause` `done` `fail` `cancel`. 맞는지 보기 · 자리에 놓기 · 그려 보기는 `run` 의 `note` 로 보인다.
+- `POST /api/shelf/{id}/use` 몸통: `{slot,strength,off,with,kind,family}`. `with` = LoRA 와 같이 바꿀 모델 번호, `kind`·`family` = 못 가린 모델의 종류를 주인이 고를 때. 답 `{ok,text,job}`: job 이 있으면 짝을 받거나 작은 그림을 그려 보는 중이고, 되기 전까지 앞 모델이 그대로 끼워져 있다.
+- shelf 의 LoRA: `fits`(true·false·null=모름) `fits_to` `swap:{id,name}` `find:{kind,q}`. 그림·영상 모델: `ask_kind` 이면 종류 고르는 칸을 보인다. 두뇌: `speed:{tps,chars,guess}`.
+- state.brain: `speed:{tps,first_ms,tokens,house_ms,model}`(마지막 답) · `speeds`(두뇌마다). `PUT /api/settings {flip:true}` = 두뇌 둘을 서로 바꾸기.
+- 대화 흐름(SSE)에 `progress {id,name,summary}`(도구가 도는 동안) · `note {id,text}` · `title`. 전체 흐름에 `brain` `slots` `sets` `shelf` `learned` `hello`.
+- 흐름은 끊겼다 이어도 빠지지 않는다: Last-Event-ID 또는 `?after=`.
+
+## 아이 지키는 줄
+말씀 · 도구에 넘기는 글 · 프롬프트 · 창고 찾기와 받기 · 끼우기 · 붙여 넣은 주소 · 워크플로 · 가르치기 · 새 도구 · 바깥 유료 도구에 같은 줄이 걸려 있다. 끄는 칸은 없다. 걸리면 「그런 건 안 보입니다.」 한 줄, 찾기에서는 아예 보이지 않는다.

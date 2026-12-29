@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0c0e11">
+<meta name="referrer" content="no-referrer">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>집</title>
+<link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="stylesheet" href="/static/fonts/pretendard.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/rooms.css">
+<script src="/static/looks.js"></script>
+<script src="/static/look-core.js"></script>
+</head>
+<body>
+<div id="bg" aria-hidden="true"></div>
+<main id="gate" hidden>
+  <form id="gateForm" novalidate>
+    <span class="face" data-face="mark" data-icon="mark"></span>
+    <h1 class="wordmark" data-name data-empty="어서 오세요"></h1>
+    <input class="sr" type="text" name="username" autocomplete="username" value="house" tabindex="-1" aria-hidden="true" readonly>
+    <label for="pw" id="pwLabel">비밀번호</label>
+    <div class="pw">
+      <input id="pw" type="password" name="password" required>
+      <button type="button" class="ib" id="pwEye" data-icon="eye" aria-label="비밀번호 보기" aria-pressed="false"></button>
+    </div>
+    <p id="gateErr" role="alert"></p>
+    <button class="solid" id="gateGo">들어가기</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <div id="veil"></div>
+  <nav id="side" aria-label="집 안내">
+    <header>
+      <a class="brand" href="#/"><span class="face" data-face="mark" data-icon="mark"></span><b data-name></b></a>
+      <button class="ib" id="sideHide" data-icon="side" aria-label="목록 닫기"></button>
+    </header>
+    <button id="newBtn" class="row"><span data-icon="plus"></span>새 대화</button>
+    <a class="row" href="#/store" data-go="store"><span data-icon="store"></span>창고</a>
+    <a class="row" href="#/shelf" data-go="shelf"><span data-icon="shelf"></span>내 모델</a>
+    <a class="row" href="#/look" data-go="look"><span data-icon="room"></span>인테리어</a>
+    <a class="row" href="#/teach" data-go="teach"><span data-icon="book"></span>가르치기</a>
+    <label class="find"><span data-icon="search"></span><input id="find" type="search" placeholder="대화 찾기" aria-label="대화 찾기" autocomplete="off" spellcheck="false"></label>
+    <div id="rooms"></div>
+    <footer><button id="setBtn" class="row"><span data-icon="gear"></span>설정</button></footer>
+  </nav>
+
+  <section id="stage" data-view="chat">
+    <header id="top">
+      <button class="ib" id="sideShow" data-icon="side" aria-label="목록 열기" aria-controls="side"></button>
+      <h2 id="title"></h2>
+      <span id="line" role="status"></span>
+      <button id="brainBtn" aria-label="두뇌 고르기"><i></i><span></span></button>
+      <button class="ib" id="newTop" data-icon="plus" aria-label="새 대화"></button>
+    </header>
+    <div id="jobs" hidden></div>
+    <div id="chat">
+      <div id="scroll" tabindex="-1"><div id="thread" role="log" aria-label="대화" aria-live="off"></div></div>
+      <div id="hello"><div id="helloText"><span class="face big" data-face hidden></span><h1 class="wordmark" data-name data-empty="안녕하세요"></h1><p data-greeting hidden></p></div></div>
+      <div id="dock">
+        <button id="toEnd" class="ib" data-icon="down" aria-label="맨 아래로" hidden></button>
+        <div id="next" hidden></div>
+        <form id="say">
+          <div id="chips"></div>
+          <textarea id="text" rows="1" placeholder="말씀하세요" aria-label="말씀" enterkeyhint="send"></textarea>
+          <div class="bar">
+            <button type="button" class="ib" id="clip" data-icon="clip" aria-label="파일 붙이기"></button>
+            <input id="file" type="file" multiple hidden>
+            <span class="grow"></span>
+            <button type="button" id="stop" hidden><span data-icon="stop"></span>멈춤</button>
+            <button class="go" id="go" data-icon="up" aria-label="보내기" disabled></button>
+          </div>
+        </form>
+      </div>
+      <div id="drop" aria-hidden="true"><p>여기에 놓으세요</p></div>
+    </div>
+    <div id="store" class="page" tabindex="-1"></div>
+    <div id="shelf" class="page" tabindex="-1"></div>
+    <div id="teach" class="page" tabindex="-1"></div>
+    <div id="meet" hidden></div>
+  </section>
+  <aside id="decor" aria-label="인테리어"></aside>
+  <div id="undo" role="status"></div>
+</div>
+
+<dialog id="view" aria-label="크게 보기">
+  <div class="view-bar"><span id="viewName"></span><a class="ib" id="viewSave" data-icon="save" aria-label="내려받기" download></a><button class="ib" id="viewClose" data-icon="close" aria-label="닫기"></button></div>
+  <button class="ib nav" id="viewPrev" data-icon="left" aria-label="앞 그림"></button>
+  <div id="viewBox"><img id="viewImg" alt=""></div>
+  <button class="ib nav" id="viewNext" data-icon="right" aria-label="다음 그림"></button>
+</dialog>
+
+<dialog id="item" aria-label="자세히"></dialog>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <header><h2 id="setTitle">설정</h2><span id="setSaved" role="status"></span><button class="ib" id="setClose" data-icon="close" aria-label="닫기"></button></header>
+  <div class="set-body">
+    <section id="setBrains"><h3>두뇌</h3><div class="brains" role="radiogroup" aria-label="두뇌"></div></section>
+    <section id="setPersona"><h3><label for="persona">성격</label></h3><textarea id="persona" rows="6"></textarea></section>
+    <section id="setTools"><h3>도구</h3><div class="tools-list"></div></section>
+    <section id="setMine"><h3>직접 만든 도구</h3><div class="tools-list"></div></section>
+    <section id="setLinks"><h3>바깥 서비스</h3><div></div></section>
+    <section id="setKeys"><h3>사이트 열쇠</h3><div class="keys"></div></section>
+    <section><h3>밝기</h3><div class="seg" id="setTheme" role="radiogroup" aria-label="밝기">
+      <button role="radio" data-v="system">기기 따라</button><button role="radio" data-v="lobby">어둡게</button><button role="radio" data-v="day">밝게</button>
+    </div></section>
+    <section class="ends"><button id="again" class="ghost">첫 만남 다시</button><button id="logout" class="ghost">로그아웃</button></section>
+  </div>
+</dialog>
+<div id="sr" class="sr" role="status"></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

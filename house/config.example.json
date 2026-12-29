@@ -1,0 +1,153 @@
+{
+  "_note": "집 설정. 이 파일을 config.json 으로 복사해 바꾼다. 적지 않은 칸은 이 파일의 값을 쓴다.",
+  "host": "127.0.0.1",
+  "port": 8190,
+  "data_dir": "C:/chaseonu-house/data",
+  "log_file": "C:/chaseonu-house/logs/house.log",
+  "session_days": 30,
+  "ollama_url": "http://127.0.0.1:11434",
+  "model": "hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:UD-IQ4_XS",
+  "brain_pair": [
+    "hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:UD-IQ4_XS",
+    "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_XL"
+  ],
+  "_brain_pair_note": "쉽게 오가는 두뇌 둘: 앞 = 통짜, 뒤 = 한 번에 일부만 켜져 훨씬 빠른 MoE. 둘 다 메모리에 올려 두면 바꿀 때 기다림이 없다.",
+  "num_ctx": 32768,
+  "think": true,
+  "keep_alive": -1,
+  "generation": {
+    "repeat_penalty": 1.1,
+    "repeat_last_n": 256,
+    "frequency_penalty": 0.1,
+    "presence_penalty": 0.0
+  },
+  "store": {
+    "parallel": 4,
+    "memory_gb": 0,
+    "hf_base": "https://huggingface.co",
+    "civitai_base": "https://civitai.com",
+    "allow_http": [],
+    "memory_gbps": 256,
+    "_note": "memory_gb: 0 이면 켤 때 잰다. 그래픽 몫을 따로 떼어 둔 통합 메모리 PC 는 전체 크기를 적는다. memory_gbps: 두뇌 속도를 어림할 때 쓰는 메모리 대역폭."
+  },
+  "off": [
+    "kling",
+    "dropshot",
+    "topview",
+    "elevenlabs",
+    "google"
+  ],
+  "_off_note": "처음에 꺼 둘 도구 묶음. 화면의 도구 켜고 끄기가 이보다 먼저다.",
+  "mcp_servers": [],
+  "_mcp_servers_note": "표준 MCP 서버를 더 붙이는 자리: {\"id\":\"이름\",\"label\":\"화면 이름\",\"command\":\"실행 파일\",\"args\":[],\"env\":{}}",
+  "tools": {
+    "files_dir": "C:/chaseonu-house/자료",
+    "images_dir": "C:/chaseonu-house/그림",
+    "videos_dir": "C:/chaseonu-house/영상",
+    "comfy_url": "http://127.0.0.1:8188",
+    "comfy_workflow": "C:/chaseonu-house/comfy_workflow.json",
+    "comfy_placeholder": "{{PROMPT}}",
+    "search_order": [
+      "bing",
+      "daum",
+      "ddg"
+    ],
+    "search_bing_base": "https://www.bing.com/search",
+    "search_daum_base": "https://search.daum.net/search",
+    "search_base": "https://html.duckduckgo.com/html/",
+    "search_lite_base": "https://lite.duckduckgo.com/lite/",
+    "timeout_sec": 30,
+    "python": "",
+    "pc_work_dir": "C:/chaseonu-house/손",
+    "pc_shell": [],
+    "pc_output_max_chars": 8000,
+    "comfy_dir": "C:/chaseonu-house/engine/ComfyUI_windows_portable/ComfyUI",
+    "comfy_workflows_dir": "C:/chaseonu-house/워크플로",
+    "comfy_edit_workflow": "C:/chaseonu-house/워크플로/edit.json",
+    "size_check_hosts": "huggingface.co,civitai.com",
+    "download_allow_origin": "",
+    "comfy_max_download_gb": 2000,
+    "comfy_download_timeout_sec": 604800,
+    "model_alternates": [],
+    "download_retry_wait_sec": 2,
+    "download_retry_tries": 20,
+    "disk_margin_gb": 2,
+    "comfy_install_root": "C:/chaseonu-house/engine",
+    "comfy_gpu": "auto",
+    "brain_test_timeout_sec": 900,
+    "comfy_edit_timeout_sec": 7200,
+    "comfy_image_timeout_sec": 7200,
+    "git_command": [],
+    "comfy_text_guard": false,
+    "civitai_nsfw": "",
+    "browser_profile_dir": "C:/chaseonu-house/browser-profile",
+    "browser_shots_dir": "C:/chaseonu-house/browser-shots",
+    "browser_download_dir": "C:/chaseonu-house/손/내려받음",
+    "browser_headless": false,
+    "browser_executable": "",
+    "browser_sandbox": true,
+    "browser_shots_keep": 200,
+    "browser_shots_hours": 72,
+    "result_max_chars": 8000
+  },
+  "connectors": {
+    "kling": {
+      "url": "https://kling.ai/mcp"
+    },
+    "dropshot": {
+      "url": "https://mcp.aistudio.dropshot.io/mcp"
+    },
+    "topview": {
+      "url": "https://mcp.topview.ai/mcp"
+    },
+    "elevenlabs": {
+      "url": "https://api.elevenlabs.io/v1/mcp",
+      "rest_base": "https://api.elevenlabs.io",
+      "audio_dir": "C:/chaseonu-house/손/소리",
+      "credits_per_char": 1.0,
+      "estimate": {
+        "_note": "견적을 물을 수 없는 만들기의 카드에 보일 어림 크레딧. 0 = 모름",
+        "creative_transcribe_audio": 0,
+        "eleven_sound_effect": 0,
+        "eleven_music": 0,
+        "eleven_transcribe": 0
+      }
+    },
+    "timeout_sec": 120,
+    "estimate_kling": {
+      "_note": "클링은 견적을 물을 수 없어 카드에 보일 어림 크레딧을 여기 적는다. 0 = 모름",
+      "text_to_image": 0,
+      "image_to_image": 0,
+      "text_to_video": 0,
+      "image_to_video": 0,
+      "omni_ref_video": 0
+    }
+  },
+  "google": {
+    "client_id": "",
+    "client_secret": "",
+    "allow_send": true,
+    "allow_delete": true,
+    "time_zone": "Asia/Seoul",
+    "upload_dirs": [
+      "C:/chaseonu-house/손/편집",
+      "C:/chaseonu-house/그림",
+      "C:/chaseonu-house/자료"
+    ],
+    "reject_accounts": []
+  },
+  "media_edit": {
+    "out_dir": "C:/chaseonu-house/손/편집",
+    "allow_dirs": [
+      "C:/chaseonu-house/자료",
+      "C:/chaseonu-house/그림",
+      "C:/chaseonu-house/영상",
+      "C:/chaseonu-house/손/편집",
+      "C:/chaseonu-house/손/소리",
+      "C:/chaseonu-house/data/attachments"
+    ],
+    "ffmpeg": "",
+    "timeout_sec": 21600,
+    "download_max_mb": 20000
+  }
+}
