@@ -4605,10 +4605,12 @@ class ToolHub:
                 "daily_limit": row["daily_limit"], "per_call_limit": row["per_call_limit"], "limit_unit": "calls",
                 "checked": row["checked_at"] is not None, "builtin": False}
 
-    def specs(self) -> dict:
+    def specs(self, groups=None, text="") -> dict:
         """이번 답에 켜진 함수들: 함수 이름 → spec."""
         out = {}
         for g, meta in BUILTIN_GROUPS.items():
+            if groups is not None and g not in groups:
+                continue
             if not self.enabled(g):
                 continue
             if g == "my_tools" or g == "self_hands" and not self.enabled("pc_hands"):
@@ -4656,14 +4658,18 @@ class ToolHub:
                                   "busy": meta.get("busy_fn", {}).get(t["name"], meta["busy"]), "server": "builtin:" + g, "row": None,
                                   "description": desc[:500], "schema": sch}
         if self.enabled("my_tools") and self.enabled("pc_hands"):
-            out.update({k: v for k, v in self.app.selfx.specs().items() if k not in out})
-        out.update(self.app.work.specs())      # 13판 ㉓ 열쇠를 넣으신 사이트의 도구만
+            out.update({k: v for k, v in self.app.selfx.specs().items() if k not in out and
+                        (groups is None or tool_fit.custom_match(k, v, text, groups))})
+        if groups is None or "work_hands" in groups:
+            out.update(self.app.work.specs())      # 13판 ㉓ 열쇠를 넣으신 사이트의 도구만
         for row in self.custom_servers():
             if row["paid"] and not self.app.paid.sees(f"srv{row['id']}"):
                 continue
             for t in self.custom_tools(row):
                 fn = self.custom_fn(row, t["name"])
                 if row["checked_at"] is None or not self.custom_enabled(fn) or fn in out:
+                    continue
+                if groups is not None and not tool_fit.custom_match(fn, {"group": fn, "label": row["name"], "mcp_name": t["name"]}, text, groups):
                     continue
                 out[fn] = {"fn": fn, "mcp_name": t["name"], "group": fn, "label": row["name"],
                            "busy": f"{row['name']} 쓰는 중", "server": f"srv{row['id']}", "row": row,
@@ -5848,6 +5854,10 @@ def make_handler(app: App, admin: bool = False):
                 if tools_payload:
                     body["tools"] = tools_payload
                 payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+                for metric in ("load_ms", "prompt_eval_ms", "eval_ms", "total_ms"):
+                    self.extra_log.pop(metric, None)
+                self.extra_log["tools_sent"] = len(body.get("tools") or [])
+                self.extra_log["payload_bytes"] = len(payload)
                 conn.request("POST", app.up_base + "/api/chat", payload, {"Content-Type": "application/json"})
                 with app.active_lock:
                     app.active[cid]["sock"] = conn.sock
@@ -5917,6 +5927,10 @@ def make_handler(app: App, admin: bool = False):
                         app.log("say_loop", think=int(not m.get("content")))
                         break
                     if obj.get("done"):                      # 화면이 끊겨도 답은 끝까지 만들어 저장한다(멈춤은 「멈춤」 을 누르신 때만)
+                        for key in ("load", "prompt_eval", "eval", "total"):
+                            duration = obj.get(key + "_duration")
+                            if isinstance(duration, int) and duration >= 0:
+                                self.extra_log[key + "_ms"] = duration // 1000000
                         photo_send.log_done(app, obj, sum(len(m_.get("images") or []) for m_ in messages))
                         app.rooms.learn(body, obj.get("prompt_eval_count"))      # 16판: 어림을 실제 토큰에 맞춘다
                         state["short"] = obj.get("done_reason") == "length"
@@ -6242,7 +6256,7 @@ def make_handler(app: App, admin: bool = False):
             a, b = size(was), size(more)
             return b[0] >= a[0] and b[1] >= a[1]
 
-        def before_hints(self, cid, user_id, specs, has_image) -> dict:
+        def before_hints(self, cid, user_id, functions, has_image) -> dict:
             """바로 앞 몇 마디의 글과 거기서 쓴 도구 묶음 — 「그거 한 번 더」 같은 말에 쓰던 묶음을 남기려고."""
             rows = app.db.q("SELECT content, tools FROM messages WHERE conv_id=? AND id<? ORDER BY id DESC LIMIT 4", (cid, user_id))
             groups, fns = set(), set()
@@ -6262,7 +6276,7 @@ def make_handler(app: App, admin: bool = False):
                         h = app.db.one("SELECT fn FROM hand_actions WHERE id=?", (c.get("hand_id"),))
                         if h and h["fn"]:
                             fns.add(h["fn"])
-                            groups.add(specs[h["fn"]]["group"] if h["fn"] in specs else HAND_GROUP.get(h["fn"]))
+                            groups.add(functions.get(h["fn"], HAND_GROUP.get(h["fn"], h["fn"])))
             t_ = app.loop.active_for(cid)
             return {"text": "\n".join((r["content"] or "")[:1500] for r in rows), "groups": groups, "fns": fns, "image": has_image, "task": bool(t_ and t_["status"] == "active")}
 
@@ -7093,7 +7107,33 @@ def make_handler(app: App, admin: bool = False):
                 picked = picked or go_
                 slot_ = None if picked or b_only or resume or not (app.hub.enabled("comfy_image") or app.hub.enabled("comfy_video")) else app.slots.before_brain(text)      # 결정 46: 말로 고르신 그림·영상 모델
                 picked = slot_ if slot_ and slot_.get("text") and not blobs and not vids else picked
-                specs = {} if b_only or picked else app.hub.specs()
+                plain = not (resume or img_names or vid_meta or body.get("force_image") or again_) and tool_fit.chat_only(text)
+                # 연결·허용 상태는 건드리지 않고, 실제 도구 서버를 부르기 전에 범위를 좁힌다.
+                functions = {fn: g for g, meta in BUILTIN_GROUPS.items() for fn in meta["fns"]}
+                functions.update({fn: "work_hands" for fn in work_sites.FNS})
+                before = self.before_hints(cid, user_id, functions, bool(img_names))
+                specs = {}
+                if not (b_only or picked or plain):
+                    turn = (app.paid.scope() or {}).get("turn", {})
+                    required = set(app.cuts.need(cid))
+                    if cuts_job.wants(text) or again_ or (app.cuts.last(cid) or {}).get("status") == "active":
+                        required.update(cuts_job.GROUPS)
+                    if resume:
+                        required.update(resume.get("used_groups") or ())
+                        required.update(resume.get("opened") or ())
+                        required.update(functions.get(item["fn"], item["fn"]) for item in resume.get("items", []) if item.get("fn"))
+                    if app.models.asks(text):
+                        required.add("comfy_hands")
+                    if "comfy_image" in before["groups"] and (REDO_RX.search(text) or image_flow.only_ratio(text) or full_look.shot.frame_in(text)):
+                        required.add("comfy_image")
+                    paid = set(turn.get("yes", ())) | set(turn.get("look", ()))
+                    if app.paid.about():
+                        paid.update(app.paid.wants())
+                    groups = tool_fit.request_groups(functions, text, before, previous=pu_["content"] if pu_ else "",
+                        paid=paid, blocked=turn.get("no", ()), required=required,
+                        force_image=bool(body.get("force_image")), image=bool(img_names), video=bool(vid_meta),
+                        browser=app.browser.active(cid), slot=app.slots.offer(text))
+                    specs = app.hub.specs(groups, text)
                 cuts_ = app.cuts.begin(cid, text, user_id, resume["device"] if resume else device, think, resume, {} if body.get("force_image") else specs)      # 17판 여러 컷 영상 일
                 if "model_find" in specs and app.models.asks(text) and not app.browser.active(cid):
                     specs = {k: v for k, v in specs.items() if k not in browser_site.BROWSER_FNS}      # 모델 찾기에는 크롬을 아예 열지 않는다
@@ -7117,7 +7157,6 @@ def make_handler(app: App, admin: bool = False):
                 bro_on = "browser_open" in specs and specs["browser_open"]["row"] is None
                 bro_live = bro_on and app.browser.active(cid)
                 task_on = "pc_run" in specs and specs["pc_run"]["row"] is None or bool(app.cuts.here(cid))   # 6판 끝까지 하기 고리(손 도구가 켜졌을 때)
-                before = self.before_hints(cid, user_id, specs, bool(img_names))
                 tools_payload, system_extra, folded, missing = (self.pick_tools(cid, text, specs, bro_live, task_on, [], set(), set(), before)
                                                                 if specs else (None, "", [], []))
                 info: dict = {}
@@ -7259,6 +7298,25 @@ def make_handler(app: App, admin: bool = False):
                     elif tstat["ok"] > state.get("ok_n", 0):      # 제대로 돈 도구가 있으면 나아가는 중이다
                         state["held_n"] = 0
                     state["ok_n"] = tstat["ok"]
+                    for r_ in app.says.take_now(cid):        # 13판 ㉒ 다음 단계 전에 끼워 넣는다
+                        state.setdefault("said_now", []).append(r_)
+                        # 도중의 추가 요청도 현재 작업과 직접 요청한 묶음만 허용한다.
+                        active_groups = {v["group"] for v in specs.values()}
+                        paid_say = app.paid.more(specs, r_["text"])
+                        turn = (app.paid.scope() or {}).get("turn", {})
+                        added = tool_fit.request_groups(functions, r_["text"], before,
+                            paid=set(turn.get("yes", ())) | set(turn.get("look", ())),
+                            blocked=turn.get("no", ()), browser=app.browser.active(cid))
+                        keep = (active_groups | added) - set(turn.get("no", ()))
+                        specs = {k: v for k, v in specs.items() if v["group"] in keep}
+                        if added:
+                            specs.update(app.hub.specs(added, r_["text"]))
+                        bro_on = "browser_open" in specs and specs["browser_open"]["row"] is None
+                        task_on = "pc_run" in specs and specs["pc_run"]["row"] is None or bool(app.cuts.here(cid))
+                        if paid_say:
+                            self.put_chips([{"type": "notice", "text": paid_say}], chips, state)
+                        now_msgs.append({"role": "user", "content": app.nocards.tool_say(say_queue.MID) + trim_back_to(r_["text"], max(400, int(app.budget() * 0.2)))})
+                        self.put_chips([{"type": "said_now", "text": r_["text"][:4000], "qid": r_["id"], "at": len("".join(state["content"]).rstrip())}] + app.memo.hear(r_["text"], "".join(state["content"]), text), chips, state)
                     use_tools = bool(specs) and not same_stop
                     if use_tools:
                         tools_payload, system_extra, folded, missing = self.pick_tools(cid, text, specs, bool(bro_on and bro_wide), task_on, extra_msgs,
@@ -7278,13 +7336,6 @@ def make_handler(app: App, admin: bool = False):
                             messages, _d, total = self.fit_tool_messages(cid, extra_msgs, tools_payload, system_extra, round_frames, info, wide=bool(bro_on and bro_wide))
                         self.extra_log["ctx_est"] = total   # 도구 설명·도구 메시지까지 넣은 크기
                         self.extra_log["tools_folded"] = len(folded)
-                    for r_ in app.says.take_now(cid):        # 13판 ㉒ 다음 단계 전에 끼워 넣는다
-                        state.setdefault("said_now", []).append(r_)
-                        paid_say = app.paid.more(specs, r_["text"])
-                        if paid_say:
-                            self.put_chips([{"type": "notice", "text": paid_say}], chips, state)
-                        now_msgs.append({"role": "user", "content": app.nocards.tool_say(say_queue.MID) + trim_back_to(r_["text"], max(400, int(app.budget() * 0.2)))})
-                        self.put_chips([{"type": "said_now", "text": r_["text"][:4000], "qid": r_["id"], "at": len("".join(state["content"]).rstrip())}] + app.memo.hear(r_["text"], "".join(state["content"]), text), chips, state)
                     if now_msgs:
                         messages = (messages if specs else base_msgs + extra_msgs) + now_msgs
                     if info.get("cut") and not cut_said:     # 어쩔 수 없이 줄였으면 화면에 한 줄(기록에도 남음)

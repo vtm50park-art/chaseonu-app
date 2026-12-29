@@ -185,3 +185,117 @@ def fold_old(msgs: list, allowed: int, size) -> list:
 
 def dumps(o) -> str:
     return json.dumps(o, ensure_ascii=False)
+
+
+# 대화마다 새로 선택한다. 연결 설정과 ToolHub의 캐시는 수정하지 않는다.
+_CHAT = _RX(r"(?:(?:차선우|선우|차특보)(?:야|아|특보)?[\s,.!~]*)?"
+            r"(?:안녕(?:하세요|하십니까)?|반가워|고마워|수고했어|잘\s*지내|잘\s*잤어|고생했어|잘\s*자|"
+            r"너무\s*힘들다|멘붕이야|hi|hello|thanks)"
+            r"[\s,.!~?…ㅋㅎ]*(?:(?:한\s*(?:문장|줄|마디)|짧게)(?:으로)?(?:만)?\s*(?:말|대답|답장|답변|답)해(?:줘)?[.!~ ]*)?")
+_FOLLOW = _RX(r"^(?:네|응|그래|좋아|그거|그걸|그대로|이어서|계속|다시|진행|한\s*번\s*더|해줘|다음|오케이|[0-9]+번|아까\s*그)(?:[\s,.!?~]|해|줘|로|$)")
+_ACTION = _RX(r"열어|열라|켜줘|켜봐|접속|들어가|눌러|클릭|입력해|검색|찾아|조사|알아봐|조회|확인|점검|보여|체크|불러|보자|분석해|추천해|"
+              r"다운로드|내려받|불러와|가져와|읽어|읽고|보내|올려|업로드|배포|실행|설치|복사|저장|삭제|지워|"
+              r"그려|그리자|뽑아|만들어|만들자|만들고|제작|생성|돌려|편집해|잘라|붙여|바꿔|고쳐|수정해|"
+              r"\b(?:search|open|browse|draw|generate|download|upload|run|send|deploy)\b")
+_CHAT_TOPIC = _RX(r"뭐야|뭔가요|뭐지|뭔데|힘들|미치겠|걱정|좋아해|그냥\s*대화|수\s*있어[?？]|무슨\s*뜻|무슨\s*차이|원리|설명해|어떻게\s*생각|"
+                  r"아이디어|카피라이팅|후킹|프롬프트|기획안|문구|대본|번역|얘기하자|이야기하자|대화만")
+_EXTERNAL = _RX(r"https?://|검색해|검색하고|찾아봐|찾아줘|조사해|접속해|열어|파일로|저장해|전송|보내줘|읽어|가져와|보여줘|"
+                r"업로드|내려받|실행해|확인해|조회해|직접\s*(그려|만들|뽑)|(?:그림|영상|이미지|사진)(?:도|를|까지|한 장)?\s*(만들|그려|뽑|생성|제작)")
+_BROWSER = _RX(r"크롬|chrome|브라우저|browser|접속|들어가|클릭|눌러|새\s*탭|스크롤|(?:페이지|사이트|창|탭|화면).{0,16}(?:열|봐|보여|읽|이동|확인)")
+_WEB = _RX(r"검색|웹에서|인터넷|찾아봐|알아봐|뉴스|날씨|시세|실시간|환율|주가|\b(?:search|weather|news)\b")
+_VIDEO = _RX(r"영상|비디오|쇼츠|릴스|뮤비|움직이게|\bvideo\b")
+_IMAGE = _RX(r"그려|그리자|이미지|그림|사진|썸네일|포스터|실사|일러스트|한\s*장|\b(?:draw|image|photo)\b")
+_LOCAL = _RX(r"로컬|컴피|comfy|이\s*pc")
+_WORK = _RX(r"깃허브|github|버셀|vercel|배포|저장소")
+_EDIT = _RX(r"편집|자막|잘라|자르|이어\s*붙|합쳐|배속|음량|변환|ffmpeg|트리밍")
+_NO_TOOLS = _RX(r"도구(?:를|는)?\s*(?:없이|쓰지\s*마|사용하지\s*마)|(?:실행|작업)하지\s*말고\s*(?:대답|설명|답변|말)만")
+
+
+def chat_only(text):
+    """명확한 인사·글 상담은 도구 목록 조회도 생략한다."""
+    t = text.strip()
+    return bool(_CHAT.fullmatch(t) or _NO_TOOLS.search(t) or
+                (re.search(r"(?:연결해\s*(?:놨어|뒀어|놨는데)|고생했어|고마워|수고했어|고맙다|고마워요)[. !~ㅋㅎ…]*$", t)
+                 and not _EXTERNAL.search(t) and not _ACTION.search(t)) or
+                (_CHAT_TOPIC.search(t) and not _EXTERNAL.search(t)
+                 and not re.search(r"사용법.{0,10}보여|최근|최신|지난번|이전\s*대화|공법|스킬", t)))
+
+
+def request_groups(functions, text, before, *, previous="", paid=(), blocked=(), required=(),
+                force_image=False, image=False, video=False, browser=False, slot=False):
+    """설정에서 허용된 도구 중 이번 작업에 필요한 묶음만 남긴다. 승인 판단은 기존 서버가 한다."""
+    t = text.strip()
+    groups = set(required)
+    if force_image:
+        groups.add("comfy_image")
+    if not groups and not video and not image and chat_only(t):
+        return set()
+    follow = bool(_FOLLOW.search(t))
+    if follow and not _ACTION.search(t) and not any(rx.search(t) for rx in NAME_RX.values()):
+        groups.update(before["groups"])
+    # 논의 중인 주제는 평소엔 상속하지 않고, 대상을 생략한 후속 지시에서만 참고한다.
+    hint = previous[:1500] if follow and not groups and not _ACTION.search(t) else ""
+    query = (hint + " " + t).strip()
+    compact = re.sub(r"\s+", "", query)
+    active = bool(_ACTION.search(compact) or _ACTION.search(query))
+    named = {g for g, rx in NAME_RX.items() if rx.search(query)}
+    remote = {"kling", "topview", "dropshot", "elevenlabs"}
+    providers = (named & remote | set(paid)) - set(blocked)
+    if _BROWSER.search(query) and re.search(r"열어|접속|들어가", query) and not re.search(r"생성|만들|제작|뽑아|크레딧|잔액|조회|확인", query):
+        providers.clear()
+    groups.update(providers)
+    lower = query.lower()
+    groups.update(g for name, g in functions.items() if name.lower() in lower)
+    if _WEB.search(query) or re.search(r"조사해|최신.{0,25}찾아", query) or ("http" in lower and not _BROWSER.search(query) and "google" not in named):
+        groups.add("web_search")
+    if _BROWSER.search(query) or (browser and follow) or ("browser_hands" in named and active):
+        groups.add("browser_hands")
+    if _WORK.search(query) and active:
+        groups.add("work_hands")
+    groups.update(named & {"memory_shelf", "method_shelf", "model_hands", "comfy_hands", "self_hands", "pc_hands", "files_read", "google"})
+    if re.search(r"파일|폴더|엑셀|\.(?:docx|txt|csv|xlsx)\b", query, re.I):
+        groups.add("files_read")
+        if re.search(r"폴더|경로|저장|삭제|옮|복사|실행|지워|정리|[a-z]:[\\/]", query, re.I):
+            groups.add("pc_hands")
+    if re.search(r"일정|약속|캘린더|gmail|구글", query, re.I) and (active or "google" in named or re.search(r"오늘|내일|이번\s*주", query)):
+        groups.add("google")
+    if re.search(r"파이썬|파워쉘|스크립트|터미널|[a-z]:[\\/]|\bpython\b", query, re.I) and active:
+        groups.add("pc_hands")
+    if _EDIT.search(query) or video:
+        groups.add("media_edit")
+    local = not providers or _LOCAL.search(query)
+    edit_only = _EDIT.search(query) and not re.search(r"새로|그려|생성|뽑아|만들고", query)
+    if local and not edit_only:
+        if _VIDEO.search(query) and (active or follow or re.search(r"영상으로|움직이게|영상\s*제작", query)):
+            groups.add("comfy_video")
+        if (_IMAGE.search(query) and (active or follow or re.search(r"한\s*장|그림\s*제작", query))
+                and ("comfy_video" not in groups or re.search(r"그려|그림부터|이미지부터|이미지도|그림도", query))):
+            groups.add("comfy_image")
+        if image and re.search(r"바꿔|고쳐|수정|지워|보정|배경|편집|업스케일", query):
+            groups.add("comfy_hands")
+    if re.search(r"모델.{0,12}(목록|설치|현황|슬롯)|슬롯.{0,12}(목록|모델)|엔진.{0,10}(확인|상태|점검)", query):
+        groups.add("comfy_hands")
+    if re.search(r"현재\s*시간|몇\s*시|오늘\s*날짜|시스템\s*정보", query) and not groups:
+        groups.add("pc_hands")
+    if re.search(r"답장|메일|구글|드라이브|캘린더", query) and active:
+        groups.add("google")
+    if re.search(r"열어|접속|들어가", query) and re.search(r"https?://|네이버|유튜브|쿠팡|쇼핑몰|로그인", query):
+        groups.add("browser_hands")
+        if not _WEB.search(query):
+            groups.discard("web_search")
+    if slot and local and not edit_only and re.search(r"모델|그림|이미지|사진|영상|동영상|로라|플럭스|리얼비스|체크포인트|sdxl|flux|lora|wan|ltx|safetensors", query, re.I):
+        groups.add("comfy_video" if _VIDEO.search(query) else "comfy_image")
+    if before["task"] and follow:
+        groups.add("pc_hands")
+    if groups & {"comfy_image", "comfy_video", "media_edit", "kling", "topview", "dropshot"} and re.search(r"그려|만들|제작|생성|뽑아|편집", query):
+        groups.add("method_shelf")
+    groups.difference_update(blocked)
+    return groups
+
+
+def custom_match(name, spec, text, groups):
+    """사용자가 덧붙인 도구도 이름·등록한 단서로 요청별 선택한다."""
+    low = text.lower()
+    names = (name, spec.get("label"), spec.get("mcp_name"))
+    return (spec["group"] in groups or any(x and x.lower() in low for x in names)
+            or bool(_ACTION.search(text) and any(w and w.lower() in low for w in spec.get("words") or ())))
