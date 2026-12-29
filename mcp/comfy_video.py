@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import base64
 import http.client
 import json
@@ -32,6 +33,7 @@ import urllib.parse
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import result_store  # noqa: E402
 import _mcp_base as base  # noqa: E402
 import image_flow  # noqa: E402
 import video_flow as vf  # noqa: E402
@@ -474,6 +476,7 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
             r = c.getresponse()
             if r.status != 200:
                 raise base.ToolError(f"만든 영상을 엔진에서 받지 못했습니다(상태 {r.status}).", "영상 받기 실패")
+            checksum = hashlib.sha256()
             with open(dst + ".part", "xb") as o:
                 while True:
                     b = r.read(1 << 20)
@@ -481,11 +484,18 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
                         break
                     if not n and not (b[4:8] == b"ftyp" or b[:4] == b"\x1a\x45\xdf\xa3"):
                         raise base.ToolError("엔진이 준 파일이 영상이 아닙니다.", "영상 아님")
+                    checksum.update(b)
                     o.write(b)
                     n += len(b)
             if not n:
                 raise base.ToolError("엔진이 준 영상이 비어 있습니다.", "영상 아님")
-            os.rename(dst + ".part", dst)
+            if result_store.reuse(comfy, comfy_dir, typ, sub, fn, dst, n, checksum.digest()):
+                try:
+                    os.unlink(dst + ".part")
+                except OSError:
+                    pass
+            else:
+                os.rename(dst + ".part", dst)
             return name, n
         except (OSError, http.client.HTTPException):
             raise base.ToolError("만든 영상을 저장하지 못했습니다(엔진 연결 또는 저장 공간 확인).", "영상 받기 실패")

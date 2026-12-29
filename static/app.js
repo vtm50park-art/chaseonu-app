@@ -3221,10 +3221,14 @@
   for (const n of ["input", "keydown", "pointerdown", "wheel", "touchmove"]) window.addEventListener(n, () => { typedAt = Date.now(); }, { capture: true, passive: true });      // 손을 대고 계신 동안
   $("input").addEventListener("compositionstart", () => { composing = true; });
   $("input").addEventListener("compositionend", () => { composing = false; typedAt = Date.now(); });
+  function saveDraft() {
+      const i = $("input"), c = $("chat");
+      sessionStorage.setItem(DRAFT, JSON.stringify({ conv: S.convId, text: i.value, a: i.selectionStart, b: i.selectionEnd, on: document.activeElement === i, draw: !!S.drawMode, top: S.stick ? -1 : c.scrollTop }));
+  }
   function uiBusy() {
     const shut = (id) => !$(id) || $(id).hidden;
     return S.streaming || S.picking || Date.now() - choosing < 600000 || B.joining || B.refreshing || S.atts.length || S.vids.length || composing || Date.now() - typedAt < 4000
-      || (B.st && B.st.follow) || (window.ROOM && window.ROOM.busy && window.ROOM.busy()) || !!$("slotBox") || !["settings", "sheet", "viewer"].every(shut)
+      || (B.st && B.st.follow) || (window.ROOM && window.ROOM.busy && window.ROOM.busy()) || $("resultsDialog").open || !!$("slotBox") || !["settings", "sheet", "viewer"].every(shut)
       || $("drawer").classList.contains("open") || !getSelection().isCollapsed || [...document.querySelectorAll("video, audio")].some((x) => !x.paused) || [...document.querySelectorAll("#msgs textarea, #msgs input[type=text]")].some((x) => x.value);
   }
   function uiCheck() {
@@ -3233,8 +3237,7 @@
       const t = uiTried();
       if (t.n >= 3 || Date.now() - t.at < [0, 60000, 180000][t.n]) return;
       sessionStorage.setItem(TRIED, JSON.stringify({ v: uiNew, n: t.n + 1, at: Date.now() }));
-      const i = $("input"), c = $("chat");
-      sessionStorage.setItem(DRAFT, JSON.stringify({ conv: S.convId, text: i.value, a: i.selectionStart, b: i.selectionEnd, on: document.activeElement === i, draw: !!S.drawMode, top: S.stick ? -1 : c.scrollTop }));
+      saveDraft();
     } catch (e) { if ($("input").value) return; }      // 저장소가 막힌 창: 쓰시던 글이 있으면 새로 고치지 않는다
     uiNew = "";
     location.reload();
@@ -4584,6 +4587,65 @@
   $("btnMenu").addEventListener("click", openMenu);
   $("btnCloseMenu").addEventListener("click", closeMenu);
   $("scrim").addEventListener("click", closeMenu);
+  $("btnRefresh").addEventListener("click", async () => {
+    if (S.streaming || S.req || S.picking || composing || B.joining || B.refreshing || (B.st && B.st.follow)
+        || window.ROOM?.busy?.() || S.atts.length || S.vids.length
+        || [...document.querySelectorAll("#msgs textarea, #msgs input[type=text]")].some(x => x.value)) {
+      if (!await confirmSheet("새로고침할까요?", "진행 중인 연결이 끊기거나 첨부와 편집 내용이 사라질 수 있습니다.", "새로고침", true)) return;
+    }
+    try { saveDraft(); } catch (e) {
+      if ($("input").value) return toast("작성 중인 글을 저장할 수 없어 새로고침을 멈췄습니다.");
+    }
+    location.reload();
+  });
+
+  $("menuResults").addEventListener("click", async () => {
+    closeMenu();
+    if (S.admin) {
+      try {
+        const data = await api("POST", "/api/results/open", {});
+        if (data.errors) toast("일부 파일을 연결하지 못했습니다. 원본은 그대로 있습니다.");
+        return;
+      } catch (e) {
+        if (e.status === 401) return;
+        toast("탐색기를 열 수 없어 앱에서 보여 드립니다.");
+      }
+    }
+    const dlg = $("resultsDialog"), list = $("resultsList"), note = $("resultsNote");
+    list.replaceChildren();
+    note.textContent = "목록을 불러오고 있습니다.";
+    dlg.showModal();
+    async function show() {
+      try {
+        const data = await api("GET", "/api/results");
+        if (!dlg.open) return;
+        const groups = new Map();
+        for (const item of data.items) {
+          if (!groups.has(item.day)) {
+            const section = document.createElement("details"), heading = document.createElement("summary");
+            heading.textContent = item.day;
+            section.open = !groups.size;
+            section.append(heading);
+            groups.set(item.day, section);
+          }
+          const link = document.createElement("a");
+          link.href = "/api/" + item.kind + "/" + encodeURIComponent(item.name);
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = (item.kind === "images" ? "그림 · " : "영상 · ") + item.name;
+          groups.get(item.day).append(link);
+        }
+        list.replaceChildren(...groups.values());
+        note.textContent = (data.busy ? "정리 중입니다." : "앱에서 볼 수 있는 그림과 영상 " + data.items.length + "개")
+          + " · 전체 폴더는 PC 관리 화면에서 열 수 있습니다." + (data.errors ? " 일부 파일 연결에 실패했습니다." : "");
+        if (data.busy) setTimeout(() => { if (dlg.open) show(); }, 2000);
+      } catch (e) {
+        if (e.status === 401) dlg.close();
+        note.textContent = "목록을 불러오지 못했습니다.";
+      }
+    }
+    await show();
+  });
   $("btnNew").addEventListener("click", () => newChat());
   $("menuNew").addEventListener("click", () => newChat());
   wide.addEventListener("change", () => closeMenu());

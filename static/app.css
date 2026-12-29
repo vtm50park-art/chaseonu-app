@@ -2009,3 +2009,16 @@ section > .sf-more .sf-rows { margin: 0 -12px -6px; max-height: 60vh; }
 .place-old > summary { margin-top: 10px; }
 .place-old > summary:not([hidden]) ~ form .btn { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); color: var(--text); box-shadow: none; }
 .place-old[open] > summary svg { transform: rotate(180deg); }
+
+.top-who .title { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 399px) { .top-who .face { display: none; } }
+#resultsDialog {
+  margin: auto; width: min(92vw, 490px); max-height: 78vh; padding: 20px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 20px;
+}
+#resultsDialog::backdrop { background: rgb(0 0 0 / 45%); }
+#resultsDialog form { display: flex; align-items: center; justify-content: space-between; }
+#resultsDialog button, #resultsList summary { padding: 12px 0; cursor: pointer; color: var(--accent-ink); }
+#resultsNote { color: var(--text-sub); font-size: 14px; margin: 8px 0; }
+#resultsList details { border-top: 1px solid var(--line); }
+#resultsList a { display: block; color: inherit; padding: 12px 0; font-size: 14px; overflow-wrap: anywhere; }

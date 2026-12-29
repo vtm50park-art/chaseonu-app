@@ -66,6 +66,7 @@ def _load_module(name: str, path: Path):
     return m
 
 
+result_store = _load_module("result_store", APP_DIR / "mcp" / "result_store.py")
 ko_only = _load_module("ko_only", APP_DIR / "ko_only.py")          # 10판 답은 한국어만(문장·줄 단위 거름)
 say_guard = _load_module("say_guard", APP_DIR / "say_guard.py")          # 13판 같은 문장 되풀이 끊기
 echo_say = _load_module("echo_say", APP_DIR / "echo_say.py")             # 48판 바로 앞 답을 통째로 또 하는 것 막기
@@ -931,6 +932,7 @@ class InUseFlag:
 class App:
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.results = result_store.Results(cfg)
         os.makedirs(cfg["data_dir"], exist_ok=True)
         used_ = os.path.exists(os.path.join(cfg["data_dir"], "chaseonu.db"))
         self.db = DB(os.path.join(cfg["data_dir"], "chaseonu.db"))
@@ -5039,6 +5041,7 @@ ROUTES: list[tuple[str, str, str, bool]] = [
     ("POST", r"/api/mcp-servers", "api_mcp_add", False),
     ("DELETE", r"/api/mcp-servers/([A-Za-z0-9_:-]{1,80})", "api_mcp_delete", False),
     ("POST", r"/api/mcp-servers/(\d+)/check", "api_mcp_check", False),
+    ("GET", r"/api/results", "api_results", False),
     ("GET", r"/api/images/([^/]{1,120})", "api_image", False),
     ("GET", r"/api/videos/([^/]{1,120})", "api_video", False),
     ("POST", r"/api/messages/(\d{1,18})/video", "api_video_offer", False),      # 12판 안내 줄의 「지금 만들기」
@@ -5071,6 +5074,7 @@ ROUTES: list[tuple[str, str, str, bool]] = [
 # 5판 관리 포트(8091) 전용 — 터널(8090)·프록시 머리글이 붙은 요청에는 이 경로가 아예 없다(404).
 CONNECTOR_NAME = r"(kling|topview|elevenlabs|dropshot|google)"
 ADMIN_ROUTES: list[tuple[str, str, str, bool]] = [
+    ("POST", r"/api/results/open", "api_results_open", False),
     ("GET", r"/api/connectors", "api_connectors", False),
     ("POST", r"/api/connectors/" + CONNECTOR_NAME + r"/connect", "api_connector_connect", False),
     # 로그인 화면에서 돌아오는 브라우저 이동(다른 사이트에서 넘어와 쿠키·머리글이 없음) — state 가 지킨다
@@ -8630,6 +8634,20 @@ def make_handler(app: App, admin: bool = False):
                 self.wfile.write(data)
             self.resp_status, self.resp_bytes = 200, len(data)
 
+        def api_results(self, ctx):
+            self.send_json(200, {"items": app.results.rows, "busy": app.results.busy,
+                                 "errors": app.results.errors})
+
+        def api_results_open(self, ctx):
+            if not self.is_admin_port or not self.is_local(ignore_trust=True):
+                raise HTTPError(403, "local_only")
+            try:
+                os.startfile(str(app.results.folder()), "open")
+            except (AttributeError, OSError):
+                raise HTTPError(503, "folder_unavailable")
+            app.results.wake.set()
+            self.send_json(200, {"ok": True, "errors": app.results.errors})
+
         def api_image(self, ctx, name):
             p = app.hub.image_path(name)
             if not p:
@@ -8736,10 +8754,13 @@ def main(argv=None):
     app.log("start", port=port, admin_port=admin_port, num_ctx=int(cfg["num_ctx"]), budget=app.budget(),
             setup_done=int(app.db.get("pw_hash") is not None))
     try:
+        app.results.start()
         srv.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        app.results.stop.set()
+        app.results.wake.set()
         app.video.closing = True             # 12판: 도는 영상 카드를 「실패」 로 닫지 않게(다시 켜면 이어 본다)
         app.hub.shutdown()
         if app.link:

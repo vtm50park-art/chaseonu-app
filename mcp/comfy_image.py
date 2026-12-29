@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -32,6 +33,7 @@ import urllib.parse
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import result_store  # noqa: E402
 import _mcp_base as base  # noqa: E402
 
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
@@ -693,6 +695,8 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
         path = os.path.join(out_real, name)
         if os.path.dirname(os.path.realpath(path)) != out_real:
             raise base.ToolError("저장 위치가 그림 폴더가 아닙니다.", "저장 위치 오류")
+        if result_store.reuse(comfy, comfy_dir, typ, sub, fn, path, len(data), hashlib.sha256(data).digest()):
+            return name, round(time.time() - t0, 1)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
