@@ -31,7 +31,7 @@ OPEN_TOOL, USE_TOOL = "open_tools", "use_tool"
 # 처음부터 싣는 도구(자주 쓰는 것). 차례를 바꾸면 두뇌가 앞부분을 처음부터 다시 읽는다.
 BASE = ("web_search", "fetch_url", "read_file", "list_files", "pc_run", "pc_write_file", "comfy_image", "comfy_edit", "comfy_video", "browser_open", "browser_look", "browser_click", "browser_type",
         "memory_find", "store_search", "store_get", "shelf_list", "shelf_use", "look_set", "self_set", "learn_add",
-        "watch", "read_doc", "archive_find", "bench_shots", "bench_edit", "motion_make")
+        "watch", "read_doc", "archive_find", "bench_shots", "bench_edit", "motion_make", "way_learn", "way_do")
 WAIT_START = 90.0
 
 

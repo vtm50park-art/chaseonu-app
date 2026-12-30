@@ -18,7 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HEAVY = ("chrome", "motion", "bench")
+HEAVY = ("chrome", "motion", "bench", "follow")
 
 
 def one(path, turn, heavy):
