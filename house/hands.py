@@ -36,8 +36,19 @@ image_flow = conf.old("image_flow")
 # 세 갈래: fast 빠르게(시안) · real 실사(보통, 가속 부품이 있으면 몇 걸음) · best 최고로(모든 걸음). 말씀이 단추보다 먼저다.
 _PACE = (("best", re.compile(r"최고\s*(?:화질|품질|로)|공들여|천천히\s*(?:제대로|그려)|오래\s*걸려도|납품")), ("fast", re.compile(r"빨리|빠르게|얼른|급하게|급해|대충|초안|시안(?!\s*(?:색|블루))")), ("real", re.compile(r"실사|진짜\s*(?:사진|사람)처럼")))
 _NOPE = re.compile(r"\s*(?:말고|아니|빼고)|\S{0,2}\s*(?:안|않|필요\s*없)")
-_LIMBS = re.compile(r"(?i)\b(?:full[- ]?body|head to toe|full[- ]?length|hands?|fingers?|feet|foot|barefoot|toes?|sandals?|legs?|sitting|kneeling|yoga|dancing|lying)\b|전신|손(?!님|수건|톱|잡이)|발(?!표|코니|레)|다리(?!미)|앉|누워|요가|춤|포즈")
-LIMBS = "anatomically correct body, each hand has five separate fingers, the left foot is on the left leg and the right foot on the right leg, big toes on the inner side, both feet turned the same way as the knees"
+_HAND = re.compile(r"(?i)\b(?:hands?|fingers?)\b|(?<![가-힣])(?:두\s?|양\s?|맨|왼|오른)?손(?!님|수건|톱|잡이|질|실|해|자|녀|주|쉽|쉬|색)")
+_FOOT = re.compile(r"(?i)\b(?:full[- ]?body|head to toe|full[- ]?length|feet|foot|barefoot|toes?|sandals?|legs?|sitting|kneeling|yoga|dancing|lying)\b|전신"
+                   r"|(?<![가-힣])(?:두\s?|양\s?|맨|왼|오른)?(?:발(?!표|코니|레|라드|랄|명|견|전|행|송|음|급|매|생|달|랜|끈|언|효|자국)|다리(?!미|를 놓))|신발|앉|누워|요가|(?<![가-힣])춤|포즈")      # 단발 · 금발 · 기다리다 · 맞춤은 몸이 아니다
+_HAND_SAY = "each visible hand has five separate natural fingers"
+_FOOT_SAY = "anatomically correct body, the left foot is on the left leg and the right foot on the right leg, big toes on the inner side, both feet turned the same way as the knees"
+
+
+def limb_words(text: str) -> str:
+    """손이나 발이 보이는 그림에만 붙이는 말. 말씀에 손이 없으면 손 이야기를 꺼내지 않는다(꺼내면 손을 들어 보인다)."""
+    hand, foot = bool(_HAND.search(text)), bool(_FOOT.search(text))
+    return ", ".join(([_FOOT_SAY] if foot else []) + ([_HAND_SAY] if hand else []))
+
+
 LOOK_LIMBS = ("Look closely at the hands, legs and feet of the person in this image. hands: does every visible hand have five or fewer separate, naturally jointed fingers? feet: is every visible foot attached the natural way, "
               "with the big toe on the inner side and the toes pointing the way the knee points (not a left foot on the right leg, not turned backwards)? legs: is the number of arms and legs right? Use null when it is hidden or you are not sure. "
               'Answer with one JSON object only: {"hands": true or false or null, "feet": true or false or null, "legs": true or false or null}')
@@ -286,8 +297,8 @@ class Hands:
         words = [w for x in now["loras"] for w in [x.get("trigger")] if w and w.lower() not in prompt.lower()] if not a.get("loras") else []
         x = self._own(pick)
         face = self.faces.words(turn.get("cid"), prompt, s) if person and not toon and not now["loras"] and not a.get("loras") and self.cfg.get("vary_faces", True) else ""
-        whole = person and bool(_LIMBS.search(prompt + " " + s))      # 손이나 발이 보이는 사람
-        full = ", ".join([*words, prompt] + ([face] if face else []) + ([LIMBS] if whole else []))
+        limb = limb_words(prompt + " " + s) if person else ""      # 손이나 발이 보이는 사람
+        full = ", ".join([*words, prompt] + ([face] if face else []) + ([limb] if limb else []))
 
         def draw():
             if x:      # 옛 그림 도구에 틀이 없는 계열이거나 틀을 새로 가져온 모델
@@ -297,7 +308,7 @@ class Hands:
                 call["_pick"] = pick
             return srv.call("comfy_image", call, turn["stop"], say)
         r = draw()
-        if whole and int(a.get("count") or 1) == 1 and self.cfg.get("limb_check", True) and not r.get("isError") and self._limbs(r, say) is False and not turn["stop"].is_set():
+        if limb and int(a.get("count") or 1) == 1 and self.cfg.get("limb_check", True) and not r.get("isError") and self._limbs(r, say) is False and not turn["stop"].is_set():
             say("손발을 바로잡아 다시 그리는 중")
             again = draw()
             if not again.get("isError"):

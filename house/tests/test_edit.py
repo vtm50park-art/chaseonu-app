@@ -174,6 +174,18 @@ class Edit(base.House):
         self.assertTrue(self.ask("comfy_image", {"prompt": "a red apple", "subject": "object"}, "사과")["ok"])
         self.assertEqual(len(self.eng.got) - n0, 1)
 
+    def test_g_limb_words(self):
+        """단발 · 금발의 「발」, 기다리다의 「다리」, 맞춤의 「춤」은 몸이 아니다. 손 말씀이 없으면 손 이야기를 붙이지 않는다."""
+        from hands import limb_words
+        for s in ("단발머리 여자가 카페 창가에서 웃는 사진", "금발 모델", "버스를 기다리는 여자", "맞춤 정장 남자", "출발하는 기차 앞 여자", "손님 많은 가게 주인", "개발자 남자", "a woman with a short bob, upper body"):
+            self.assertEqual(limb_words(s), "", s)
+        for s in ("전신 사진", "맨발로 걷는 여자", "왼발을 든 발레리나", "의자에 앉은 여자", "춤추는 사진", "긴 다리", "a woman dancing"):
+            w = limb_words(s)
+            self.assertIn("left foot", w, s)
+            self.assertNotIn("finger", w, s)
+        for s in ("손을 흔드는 여자", "두 손으로 컵을 든 남자", "오른손에 꽃", "a hand holding a cup"):
+            self.assertIn("finger", limb_words(s), s)
+
 
 if __name__ == "__main__":
     unittest.main()
