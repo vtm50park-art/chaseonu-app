@@ -525,6 +525,15 @@ function keys(k) {
   }));
 }
 function radios(box) { box.addEventListener('keydown', e => { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const b = [...box.querySelectorAll('[role=radio]')], i = b.indexOf(document.activeElement); const n = (i + d + b.length) % b.length; b[n].click(); (box.querySelectorAll('[role=radio]')[n] || b[n]).focus(); }); }
+// 앱으로 설치: 크롬이 내주는 설치 창을 단추로 연다. 못 여는 브라우저에서는 그 기기의 길을 한 줄로 알려 준다.
+let install = null; const appRow = $('setApp'), appBtn = appRow.querySelector('button'), appOn = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const appSay = on => { const e = appRow.querySelector('em'); e.hidden = !on; e.innerHTML = on ? `${icon('check')}설치됨` : ''; appBtn.hidden = on; if (on) appRow.querySelector('.hint').hidden = true; };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; appSay(false); }); addEventListener('appinstalled', () => { install = null; appSay(true); }); appSay(appOn());
+appBtn.onclick = async () => {
+  if (install) { const e = install; install = null; e.prompt(); await e.userChoice; return; }
+  const u = navigator.userAgent, p = appRow.querySelector('.hint');
+  p.textContent = /iPhone|iPad/.test(u) ? '사파리 아래 공유 단추에서 「홈 화면에 추가」를 누르면 됩니다' : /Android/.test(u) ? '크롬 오른쪽 위 ⋮ 에서 「홈 화면에 추가」를 누르면 됩니다' : '주소 칸 오른쪽 끝의 설치 그림을 누르면 됩니다. 이미 깔려 있으면 「앱에서 열기」로 보입니다'; p.hidden = false;
+};
 radios($('setBrains').lastElementChild); radios($('setTheme'));
 $('setTheme').onclick = e => { const v = e.target.dataset.v; if (!v) return; Decor.change({ theme: v }); [...$('setTheme').children].forEach(b => b.setAttribute('aria-checked', b.dataset.v === v)); };
 // 이름 · 부르는 말 · 말투

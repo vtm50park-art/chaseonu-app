@@ -126,6 +126,7 @@ function Link([string]$to, [string]$line) {
     $tmp = Join-Path $House "house-link.lnk"
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($tmp)
     $lnk.TargetPath = "powershell.exe"; $lnk.Arguments = $line; $lnk.WorkingDirectory = $House; $lnk.WindowStyle = 7
+    $lnk.IconLocation = (Join-Path $House "static\face\app.ico") + ",0"
     $lnk.Save()
     Move-Item -LiteralPath $tmp -Destination $to -Force
 }
