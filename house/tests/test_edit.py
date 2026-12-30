@@ -137,6 +137,30 @@ class Edit(base.House):
         self.assertIn(z["name"], [m["name"] for m in r["models"]])
         self.assertTrue(next(x for x in self.app.shop.public() if x["id"] == z["id"])["thumb"].startswith("/media/"))
 
+    def test_e_room_before_film(self):
+        """영상 앞에서 두뇌를 내리고 그림 엔진을 비운다. 영상이 끝나도 엔진을 비운다."""
+        e, seen, up = self.app.eng, [], [{"name": "큰두뇌:27b"}, {"name": "눈:7b"}]
+
+        def ollama(path, method="GET", body=None, timeout=10.0):
+            if path == "/api/ps":
+                return {"models": list(up)}
+            seen.append((body["model"], body["keep_alive"]))
+            up[:] = [m for m in up if m["name"] != body["model"]]
+            return {}
+        e.ollama, e.comfy_free = ollama, lambda: seen.append("free")
+        self.app.hands._film = lambda *a: seen.append("film") or {}
+        self.app.hands._engine_on = lambda *a: None
+        try:
+            self.app.hands._do_comfy_video(None, {}, {"stop": threading.Event(), "text": ""}, lambda t: None)
+        finally:
+            del e.ollama, e.comfy_free, self.app.hands._film, self.app.hands._engine_on
+        self.assertEqual(seen, ["free", ("큰두뇌:27b", 0), ("눈:7b", 0), "film", "free"])
+
+    def test_f_light_files_first(self):
+        d = {"diffusion_models": ["wan2.2_i2v_high_noise_14B_fp16.safetensors", "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "wan2.2_i2v_low_noise_14B_fp16.safetensors", "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"]}
+        got = vf.find_files(d, ["wan_high", "wan_low"])[0]
+        self.assertTrue(all("fp8" in v for v in got.values()), got)
+
     def test_c_limbs(self):
         self.test_b_three_ways()
         seen, n0 = iter([False]), len(self.eng.got)

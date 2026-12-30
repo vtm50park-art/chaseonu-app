@@ -433,6 +433,13 @@ class Hands:
 
     def _do_comfy_video(self, srv, a, turn, say):
         self._engine_on(turn, say)
+        self.eng.make_room(turn["stop"], say)
+        try:
+            return self._film(srv, a, turn, say)
+        finally:      # 다 쓴 영상 모델을 내려 두뇌와 보는 눈에게 자리를 돌려준다
+            self.eng.comfy_free()
+
+    def _film(self, srv, a, turn, say):
         t, s, now, stop = self.cfg["tools"], str(turn.get("text") or ""), self.slots.now(), turn["stop"]
         if a.get("video"):
             v = os.path.basename(str(a["video"]))

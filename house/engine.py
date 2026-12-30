@@ -115,6 +115,32 @@ class Engine:
         r = self.engines.ensure_comfy(on_wait=lambda s: say(f"그림 엔진 켜는 중 {s}초") or stop.is_set())
         return "" if r.get("ok") else "그림 엔진(ComfyUI)이 켜지지 않습니다. " + " · ".join(r.get("tried") or [])
 
+    def comfy_free(self):
+        """그림 엔진이 붙들고 있는 모델을 내려놓게 한다. 못 해도 만들기는 이어 간다."""
+        try:
+            ask(self.cfg["tools"]["comfy_url"].rstrip("/") + "/free", "POST", {"unload_models": True, "free_memory": True}, 10)
+        except Exception:  # noqa
+            pass
+
+    def make_room(self, stop, say) -> None:
+        """영상은 모델만 수십 GB 다. 만들기 전에 두뇌와 앞서 쓴 그림 모델을 메모리에서 내린다. 두뇌는 다음 말에 저절로 다시 올라온다."""
+        say("메모리 비우는 중")
+        self.comfy_free()
+        names, end = None, time.time() + 25
+        while time.time() < end and not stop.is_set():
+            try:
+                left = [str(m.get("name") or m.get("model") or "") for m in self.ollama("/api/ps", timeout=5).get("models") or [] if isinstance(m, dict)]
+                if not left:
+                    break
+                if names is None:
+                    names = left
+                    for n in left:
+                        self.ollama("/api/generate", "POST", {"model": n, "keep_alive": 0}, 30)
+            except Exception:  # noqa — 올라마가 꺼져 있으면 비울 것도 없다
+                break
+            stop.wait(0.5)
+        self.log("make_room", n=len(names or []))
+
     def comfy_has(self, folder, name) -> bool | None:
         """그림 엔진의 목록에 그 파일이 보이나(엔진은 물을 때 폴더를 다시 읽는다 — 껐다 켤 필요가 없다)."""
         node = {"checkpoints": "CheckpointLoaderSimple", "diffusion_models": "UNETLoader", "loras": "LoraLoader", "vae": "VAELoader", "text_encoders": "CLIPLoader", "upscale_models": "UpscaleModelLoader",

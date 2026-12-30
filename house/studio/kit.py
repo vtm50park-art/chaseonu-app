@@ -26,6 +26,10 @@ class Kit:
         for d in (self.data, self.out):
             os.makedirs(d, exist_ok=True)
 
+    def room(self, stop, say):
+        """영상 앞에서 두뇌와 앞 그림 모델을 메모리에서 내린다."""
+        self.app.eng.make_room(stop, say)
+
     # ---------------------------------------------------------------- 가진 것
     def shelf(self) -> list:
         return self.app.shop.shelf()

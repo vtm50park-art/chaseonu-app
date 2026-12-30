@@ -275,6 +275,8 @@ class Run:
                 raise why.Stop()
             if why_not:
                 raise why.Why("engine", why_not)
+            if self.S.get("movie") and not self.S.get("away") and hasattr(self.kit, "room"):
+                self.kit.room(self.stop, lambda t: j.update(stage_label=t) or self.box.tell(j))
             self.nodes = {} if self.S.get("away") else self.eng.nodes(True)
             if j["S"].get("custom"):
                 self.custom()

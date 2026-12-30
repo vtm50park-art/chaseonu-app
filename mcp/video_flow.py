@@ -28,7 +28,9 @@ QUALITY = ("best", "fast", "wan", "compare")
 VIDEO_NAME_RX = re.compile(r"^cv_\d{8}_\d{6}_[0-9a-f]{8}\.(mp4|webm|mov|mkv)$")
 # 같은 모델의 더 좋은 해독기(공식 저장소에서 동의하고 받은 경우)가 폴더에 있으면 그것을 먼저 쓴다
 SWAP: dict = {}      # 스스로 키우기: 사용자이 바꾸신 모델(열쇠 → 파일 이름, 설정 tools.video_swap). 그 파일이 없으면 원래 것
-ALSO = {"ltx_video_vae": ("ltx-2.5-video-vae-bf16.safetensors",)}
+# 같은 모델의 다른 판. 가벼운 판(절반 크기)을 받아 두었으면 그것이 먼저다 — 메모리를 덜 써서 큰 영상에서도 PC 가 버틴다
+ALSO = {"ltx_video_vae": ("ltx-2.5-video-vae-bf16.safetensors",),
+        "wan_high": ("wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",), "wan_low": ("wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",), "wan_text": ("umt5_xxl_fp8_e4m3fn_scaled.safetensors",)}
 
 
 def models() -> dict:
