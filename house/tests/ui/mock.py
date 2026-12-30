@@ -180,6 +180,12 @@ def answer(cid, text):
             put("text", "영상이 나왔습니다.")
         else:
             put("text", "만들지 않았습니다.")
+    elif "모델 골라" in text:
+        put("text", "이 가운데에서 골라 보시면 좋겠습니다.\n\n")
+        tool("shelf_list", "가진 모델", "가진 모델 3개")
+        m["tools"][-1]["models"] = [dict({k: x[k] for k in ("id", "name", "kind", "thumb", "base", "size", "used_by", "trigger")}, mine=True) for x in SHELF if x["name"] in ("Granite Portrait XL", "Copper Light", "Night Tram", "Slow Shutter")]
+        emit(cid, "tool", {"id": m["id"], **m["tools"][-1]})
+        put("text", "인물이면 앞의 것이 잘 맞습니다.")
     elif "찍는 법" in text:       # 말로 촬영 설정을 바꾼다
         emit("all", "studio", {"now": {"preset": "runway", "quality": "fast", "shot": {"framing": "knee", "lens": "135", "light": "night", "ratio": "9:16"}}})
         put("text", "무릎 위, 135mm, 야간으로 맞춰 두었습니다.")
@@ -316,7 +322,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(open(f, "rb").read(), 200, t, csp)
         if p == "/api/state":
             on = self.me()
-            return self.out({"setup": G["pw"] is not None, "login": on, **({"brain": {"name": SETTINGS["brain"], "ok": True, "pair": ["큰두뇌 27B", "날쌘두뇌 8B"], "speeds": {"큰두뇌 27B": {"tps": 14, "chars": 22}, "날쌘두뇌 8B": {"tps": 71, "chars": 94}}}, "tools": SETTINGS["tools"], "title": G["look"]["name"]} if on else {})})
+            return self.out({"setup": G["pw"] is not None, "login": on, "draw_pace": SETTINGS.get("draw_pace", "real"), **({"brain": {"name": SETTINGS["brain"], "ok": True, "pair": ["큰두뇌 27B", "날쌘두뇌 8B"], "speeds": {"큰두뇌 27B": {"tps": 14, "chars": 22}, "날쌘두뇌 8B": {"tps": 71, "chars": 94}}}, "tools": SETTINGS["tools"], "title": G["look"]["name"]} if on else {})})
         if not self.me():
             return self.out({"ok": False, "error": "로그인해 주세요"}, 401)
         if re.match(r"/api/(human/\d+|chrome)/shot$", p):
@@ -339,7 +345,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if m.group(2):
                 return self.sse(c["id"], int(q["after"]) if q.get("after", "").isdigit() else None)
             with L:
-                return self.out({k: c[k] for k in ("id", "title", "busy", "messages")} | {"cards": [pub(x) for x in CARDS.values() if x["conv"] == c["id"] and x["state"] == "wait"], "seq": G.get("seq", 0)})
+                return self.out({k: c[k] for k in ("id", "title", "busy", "messages")} | {"cards": [pub(x) for x in CARDS.values() if x["conv"] == c["id"] and x["state"] == "wait"], "seq": G.get("seq", 0), "busy_for": time.time() - c["_at"] if c["busy"] and c.get("_at") else None})
         if p == "/api/events":
             return self.sse("all")
         if p == "/api/settings":
@@ -430,6 +436,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 with L:
                     c["messages"].append(u)
                     c["busy"] = True
+                    c["_at"] = time.time()
                 STOP[c["id"]] = threading.Event()
                 threading.Thread(target=answer, args=(c["id"], u["text"]), daemon=True).start()
                 return self.out({"ok": True, "message": u})
@@ -457,7 +464,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 next(x for x in SETTINGS["tools"] if x["id"] == t["id"])["on"] = t["on"]
             if d.get("flip"):
                 d["brain"] = "날쌘두뇌 8B" if SETTINGS["brain"] == "큰두뇌 27B" else "큰두뇌 27B"
-            SETTINGS.update({k: d[k] for k in ("brain", "persona") if k in d})
+            SETTINGS.update({k: d[k] for k in ("brain", "persona", "draw_pace") if k in d})
             return self.out(SETTINGS)
         if p == "/api/keys":
             G["keys"].update(d)

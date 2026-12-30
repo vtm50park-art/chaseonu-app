@@ -77,7 +77,8 @@ def tools(app) -> dict:
         r = shop.search(a.get("site") or "all", a.get("query") or "", a.get("kind") or "", a.get("sort") or "", "")
         rows = [f"- {x['name']} | site={x['site']} ref={x['ref']} | {KIND_KO.get(x['kind'], x['kind'])} | {x['base'] or '-'} | {gb(x['size'])} | 받은 수 {x['downloads']:,}" + (" | 이미 있음" if x["have"] else "") + (" | 동의 필요" if x.get("gated") else "")
                 for x in r["items"][:12]]
-        return {"text": ("\n".join(rows) or "찾은 것이 없습니다") + (f"\n({r['note']})" if r.get("note") else ""), "summary": f"{len(r['items'])}개 찾음", "ok": bool(rows)}
+        return {"text": ("\n".join(rows) or "찾은 것이 없습니다") + (f"\n({r['note']})" if r.get("note") else ""), "summary": f"{len(r['items'])}개 찾음", "ok": bool(rows),
+                "models": [{k: x.get(k) for k in ("name", "site", "ref", "kind", "thumb", "base", "size", "have", "downloads", "likes", "by")} for x in r["items"][:12]]}
     add("store_search", "창고 찾기", "허깅페이스·씨비타이에서 모델을 찾는다. query 는 영어 이름이 잘 찾힌다", _obj(["query"], query=S, site={"type": "string", "enum": ["all", "hf", "civitai"]}, kind={"type": "string", "enum": ["brain", *CIVITAI]},
         sort={"type": "string", "enum": ["downloads", "likes", "new", "trend"]}), search)
 
@@ -105,10 +106,26 @@ def tools(app) -> dict:
 
     def shelf(a, turn):
         xs = [x for x in shop.public() if not a.get("kind") or x["kind"] == a["kind"]]
-        now = slots.now()
-        return {"text": "지금 끼운 것: " + ", ".join(f"{NAMES[k]}={v if k != 'loras' else [(x['name'], x['strength']) for x in v]}" for k, v in now.items() if v) + "\n" +
+        now, want = slots.now(), [str(w).strip().lower() for w in a.get("show") or [] if str(w).strip()]
+        cards = [x for x in xs if x["kind"] in ("image", "video", "lora") and "lightning" not in x["name"].lower() and (not want or any(w == x["id"] or w in x["name"].lower() for w in want))]
+        return {"models": [{k: x.get(k) for k in ("id", "key", "name", "kind", "thumb", "base", "size", "used_by", "trigger", "fits")} | {"mine": True} for x in cards[:24]] if "show" in a else [], "text": "지금 끼운 것: " + ", ".join(f"{NAMES[k]}={v if k != 'loras' else [(x['name'], x['strength']) for x in v]}" for k, v in now.items() if v) + "\n" +
                 "\n".join(f"- {x['id']} {x['name']} | {KIND_KO.get(x['kind'], x['kind'])} | {x['base'] or '-'} | {gb(x['size'])}" + (f" | 부름말 {x['trigger']}" if x["trigger"] else "") + (" | 끼움" if x["used_by"] else "") for x in xs[:80]), "summary": f"가진 모델 {len(xs)}개"}
-    add("shelf_list", "가진 모델", "가진 모델과 지금 끼운 것", _obj(kind=S), shelf)
+    add("shelf_list", "가진 모델", "가진 모델과 지금 끼운 것. 본부장님과 무엇을 끼울지 의논하거나 보여 달라 하시면 show 에 보여 드릴 모델 이름들을 넣는다(빈 목록이면 모두). 사진 카드로 뜨고 본부장님이 눌러 바로 끼우실 수 있다", _obj(kind=S, show={"type": "array", "items": S}), shelf)
+
+    def sample(a, turn):
+        xs = [shop.pick(a["model"])] if a.get("model") else [x for x in shop.shelf(False) if x["kind"] == "image" and not x["thumb"] and "edit" not in x["name"].lower()]
+        if any(x["kind"] != "image" for x in xs):
+            return {"ok": False, "text": "견본은 그림 모델만 그릴 수 있습니다"}
+        bad, tell = [], turn.get("tell") or (lambda t: None)
+        for i, x in enumerate(xs[:12]):
+            tell(f"{x['name']} 견본 그리는 중 ({i + 1}/{len(xs[:12])})")
+            why = app.hands.sample(x, turn, lambda t: None)
+            if why:
+                bad.append(f"{x['name']}: {why}")
+        ids, n = {x["id"] for x in xs[:12]}, len(xs[:12]) - len(bad)
+        return {"ok": n > 0 or not xs, "text": (f"견본 {n}장을 그려 표지로 걸었습니다" if xs else "표지가 없는 그림 모델이 없습니다") + ("\n안 된 것: " + "; ".join(bad) if bad else ""), "summary": f"견본 {n}장",
+                "models": [{k: x.get(k) for k in ("id", "key", "name", "kind", "thumb", "base", "size", "used_by", "trigger", "fits")} | {"mine": True} for x in shop.public() if x["id"] in ids]}
+    add("shelf_sample", "견본 그리기", "사진이 없는 그림 모델마다 같은 장면으로 견본 한 장씩 그려 표지로 건다. model 을 적으면 그 모델만 새로 그린다", _obj(model=S), sample)
 
     def use(a, turn):
         if a.get("back"):

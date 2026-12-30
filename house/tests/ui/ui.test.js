@@ -193,6 +193,21 @@ async function run(browser, w, h) {
     await p.click('#setTheme [data-v=day]'); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light'); await shot('설정밝게'); await p.click('#setClose'); const s = await p.evaluate(() => fetch('/api/settings').then(r => r.json())); assert.equal(s.persona, '천천히 말한다.'); assert.equal(s.tools[0].on, false); assert.equal(s.brain, '날쌘두뇌 8B'); await shot('밝은첫화면');
   });
   if (!touch) await step('자판만으로', async () => { await p.keyboard.press('Control+k'); assert.equal(await p.evaluate(() => document.activeElement.id), 'find'); await p.locator('#newBtn').focus(); await p.keyboard.press('Enter'); assert.equal(await p.evaluate(() => document.activeElement.id), 'text'); });
+  await step('상태 줄: 하는 일 · 걸린 시간 · 움직임 · 새로고침 뒤에도', async () => {
+    await nav('#newBtn'); const look = () => p.evaluate(() => { const r = document.querySelector('#run'); return r ? { say: r.children[1].textContent, all: r.children[3].textContent, x: r.children[0].style.getPropertyValue('--x') } : null; });
+    await send('소설 길게 써 줘'); await p.waitForFunction(() => /집필하는 중/.test(document.querySelector('#run b')?.textContent)); await p.waitForTimeout(2200);
+    const a = await look(); await p.waitForTimeout(300); const b = await look(); assert.notEqual(a.x, b.x); assert.ok(parseInt(b.all) >= 2, b.all); await shot('상태줄');
+    await p.reload(); await p.waitForSelector('#run'); await p.waitForTimeout(400); const c = await look(); assert.ok(parseInt(c.all) >= 3, '새로고침 뒤 ' + c.all); await p.click('#stop'); await p.waitForSelector('#run', { state: 'detached' });
+  });
+  await step('대화 안의 모델 카드: 사진 보고 끼우기', async () => {
+    await nav('#newBtn'); await send('모델 골라 줘'); await p.waitForFunction(() => document.querySelectorAll('.picker').length === 4); await p.waitForTimeout(500); await shot('모델카드');
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); const night = p.locator('.picker', { hasText: 'Night Tram' }); await night.locator('.plugit').click(); await p.getByText('그림 · 인물 자리에').click();
+    await p.waitForFunction(() => [...document.querySelectorAll('.picker')].some(n => /Night Tram/.test(n.textContent) && n.classList.contains('on') && /인물/.test(n.querySelector('.tag').textContent)));
+  });
+  await step('그림 갈래: 빠르게 · 실사 · 최고로', async () => {
+    const say = () => p.evaluate(() => document.querySelector('#pace b').textContent); assert.equal(await say(), '실사'); await p.click('#pace'); await p.waitForTimeout(200); await shot('갈래');
+    await p.getByText('빠르게 · 시안용').click(); await p.waitForFunction(() => document.querySelector('#pace b').textContent === '빠르게'); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  });
   await step('콘솔 오류 0 · 바깥 주소 0', async () => { assert.deepEqual(errs, []); assert.deepEqual(out, []); });
   await ctx.close(); m.stop();
 }

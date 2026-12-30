@@ -185,6 +185,24 @@ def build_finish(files: dict, video: str, seed: int) -> tuple:
     return _put(load(FINISH["file"]), fills), {"save": FINISH["save"]}
 
 
+def hurry(wf: dict, info: dict, names) -> bool:
+    """Wan 2.2 첫 그림 영상의 가속 LoRA(4걸음) 짝이 받아져 있으면 건다. 공식 흐름의 가속 켠 쪽과 같은 값: 4걸음 · 2에서 나눔 · CFG 1."""
+    pair = {}
+    for n in names:
+        b = n.replace("\\", "/").lower()
+        if re.search(r"i2v", b) and re.search(r"wan[\W_]*2[\W_]*2", b) and re.search(r"lightning|lightx2v|4[\W_]*steps?", b):
+            side = next((s for s, rx in _SIDE if rx.search(b)), "")
+            pair.setdefault(side, n)
+    if not pair.get("high") or not pair.get("low") or "12" not in wf or "13" not in wf:
+        return False
+    for loader, side in (("1", "high"), ("2", "low")):
+        image_flow.add_loras(wf, [(pair[side], 1.0)], loader)
+    wf["12"]["inputs"].update(steps=4, cfg=1.0, end_at_step=2)
+    wf["13"]["inputs"].update(steps=4, cfg=1.0, start_at_step=2)
+    info["steps"] = 4
+    return True
+
+
 _SIDE = (("high", re.compile(r"(?i)high[\W_]*noise|(?<![a-z])hn(?![a-z])")), ("low", re.compile(r"(?i)low[\W_]*noise|(?<![a-z])ln(?![a-z])")))
 
 

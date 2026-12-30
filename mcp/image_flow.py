@@ -42,7 +42,12 @@ _BEFORE = re.compile(r"(?:오전|오후|아침|저녁|새벽|밤|낮|정오|시�
                      r"히브리서|야고보서|베드로[전후]서|유다서|계시록)(?:복음)?(?:서)?)\s*$")
 _AFTER = re.compile(r"^\s*(?:(?:으?로)?\s*(?:아깝게\s*|겨우\s*|크게\s*|또\s*)?(?:이기|이겼|이긴|졌|진\s|지고|비겼|비긴|역전|승리|패배|무승부)|에(?!\s*(?:맞|딱|서)))")
 _NOISE = re.compile(r"섞|배합|희석|과외|상담|대화|문의|미팅|면담|레슨|수업|경쟁|매칭|맞춤|격자|환율")      # 1:1 과 짐작 비율(2:3 등)에만
-_STRONG = (("1:1", re.compile(r"(?:정사각|정방)(?:형)?\s*(?=$|[.,!?~]|으?로(?![가-힣])|비율|사이즈|크기|화면|그림|사진|이미지|한\s*장|하나)|(?i:\bsquare\s+(?:image|format|ratio|frame)\b)")),
+# 「미드폼용 · 숏폼용 · SNS용」 처럼 쓸 곳만 말씀하셔도 비율이 정해진다
+_USE = r"\s*(?:용|비율|사이즈|크기|규격|에\s*(?:올|쓸|넣)|으?로\s*(?:쓸|올릴))"
+_STRONG = (("16:9", re.compile(r"(?:미드\s*폼|롱\s*폼|유튜브\s*(?:영상|본편)?|(?<![가-힣])(?:TV|티비|발표|피피티|(?i:ppt)))" + _USE + r"|유튜브\s*썸네일|썸네일\s*용")),
+           ("1:1", re.compile(r"(?:(?i:sns)|에스엔에스|인스타(?:그램)?(?:\s*피드)?|카드\s*뉴스|프로필\s*사진)" + _USE)),
+           ("9:16", re.compile(r"(?:(?:숏|쇼트|숏트)\s*폼|(?:인스타(?:그램)?\s*)?(?:스토리|릴스)|휴대폰\s*배경\s*화면|핸드폰\s*배경\s*화면)" + _USE)),
+           ("1:1", re.compile(r"(?:정사각|정방)(?:형)?\s*(?=$|[.,!?~]|으?로(?![가-힣])|비율|사이즈|크기|화면|그림|사진|이미지|한\s*장|하나)|(?i:\bsquare\s+(?:image|format|ratio|frame)\b)")),
            ("9:16", re.compile(_KO + r"(?:유튜브\s*)?(?:쇼츠|숏츠|숏폼|릴스|틱톡|인스타\s*스토리)\s*(?:용|비율|사이즈|크기|화면|규격|버전|배경|표지|커버|만들|에\s*(?:올|쓸|넣)|으?로\s*(?:$|[.,!?~]|" + _DO + r")|$|[,.!~])|"
                                r"(?i:youtube\s*shorts|\bvertical\s+(?:image|video|photo|format|ratio)\b)")),
            ("21:9", re.compile(_KO + r"영화\s*(?:(?:화면|스크린)\s*)?(?:비율|사이즈|크기)|" + _KO + r"영화\s*(?:용\s*(?:$|[.,!?~]|으로)|로\s*(?:그려|뽑아))|" + _KO + r"영화\s*화면(?:으로|처럼|같이)|시네마스코프|울트라\s*와이드|(?i:cinemascope|ultra[- ]?wide)")))
@@ -55,7 +60,7 @@ _WEAK = (("9:16", re.compile(_KO + r"(?<!가로 )세로(?:" + _THING + "|" + _FA
          ("16:9", re.compile(_KO + r"가로(?:" + _THING + "|" + _FARTHER + ")|" + _KO + r"와이드\s*(?:비율|화면|샷|컷|로\s*(?:$|[.,!?~]|" + _DO + r"))|(?i:\bwidescreen\b)")))
 # 비율 같아 보이지만 다른 뜻일 수도 있는 말 → 모델이 칸을 비웠을 때만
 _SOFT = (("9:16", re.compile(_KO + r"(?<!가로 )세로로(?!\s*(?:줄|누|눕|서|선|긴|그어|갈라|놓|걸|접|자|늘어|세워|난|된|찢))|" + _KO + r"(?:쇼츠|숏츠)로")),
-         ("16:9", re.compile(_KO + r"가로로(?!\s*(?:줄|누|눕|긴|그어|갈라|놓|걸|접|자|늘어|난|된|찢))|유튜브\s*썸네일")),
+         ("16:9", re.compile(_KO + r"가로로(?!\s*(?:줄|누|눕|긴|그어|갈라|놓|걸|접|자|늘어|난|된|찢))")),
          ("21:9", re.compile(_KO + r"영화\s*(?:처럼|같은|같이|느낌|스타일|장면|톤|풍)|시네마틱")))
 
 
@@ -361,3 +366,28 @@ def add_loras_clip(wf, loras: list) -> bool:
 
 
 # 얼굴 참고 그림 칸(LoadImage → 참고 노드)은 나중에 여기에 붙인다 — 이번 판에는 없음.
+
+
+# ---------------------------------------------------------------- 가속(Qwen-Image · Qwen-Image-Edit 의 Lightning LoRA)
+def lightning(names, want=8, edit=False):
+    """받아 둔 가속 LoRA 가운데 맞는 것 (파일 이름, 걸음 수). 바라는 걸음이 없으면 있는 것으로, 하나도 없으면 None."""
+    got = []
+    for n in names:
+        b = str(n).replace("\\", "/").rsplit("/", 1)[-1]
+        m = re.search(r"(?i)([48])[\W_]*steps?", b)
+        if m and re.search(r"(?i)qwen", b) and re.search(r"(?i)lightning", b) and bool(re.search(r"(?i)edit", b)) == edit:
+            got.append((int(m.group(1)) != want, b.lower().endswith("fp32.safetensors"), n, int(m.group(1))))
+    return min(got)[2:] if got else None
+
+
+def hurry_qwen(wf, names, want=8) -> int:
+    """Qwen-Image 흐름에 가속 LoRA 를 걸고 걸음과 CFG 를 맞춘다. 돌려줌: 걸음 수(걸지 않았으면 0)."""
+    if not re.search(r"(?i)qwen[\W_]*image", model_name(wf) or "") or re.search(r"(?i)edit|lightning", model_name(wf) or ""):
+        return 0
+    got = lightning(names, want)
+    ks = [n for n in _nodes(wf).values() if n.get("class_type") == "KSampler" and isinstance(n["inputs"].get("steps"), (int, float))]
+    if not got or not ks or not add_loras(wf, [(got[0], 1.0)]):
+        return 0
+    for n in ks:
+        n["inputs"].update(steps=got[1], cfg=1.0)
+    return got[1]

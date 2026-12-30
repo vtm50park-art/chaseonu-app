@@ -258,6 +258,14 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
         except (OSError, http.client.HTTPException):
             return None, b""
 
+    def lora_files() -> list:
+        st, b = ask("GET", "/models/loras")
+        try:
+            got = json.loads(b) if st == 200 else []
+        except ValueError:
+            got = []
+        return [n for n in got if isinstance(n, str)]
+
     def upload(path, ctx) -> str:
         """그림·영상 한 개를 ComfyUI input 폴더로(/upload/image — 영상도 같은 문). 돌려줌: 흐름에 넣을 이름."""
         ext = os.path.splitext(path)[1].lower()
@@ -574,6 +582,8 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
             ctx.progress(0, None, "첫 그림 넣는 중" if img else "준비 중")
             up_name = upload(img, ctx) if img else ""
             wf, info = vf.build(mode, files, prompt, ratio, sec, seed, up_name)
+            if mode != "best" and not args.get("_full"):
+                vf.hurry(wf, info, lora_files())
             gguf_open(wf)
             wants = lora_wants(args.get("loras"))
         if wants:
@@ -605,6 +615,8 @@ def make_handlers(comfy: Comfy, out_dir: str, images_dir: str, attach_root: str 
                 if miss:
                     raise
                 wf, info = vf.build(mode, files, prompt, ratio, sec, seed, up_name)
+                if mode != "best" and not args.get("_full"):
+                    vf.hurry(wf, info, lora_files())
                 gguf_open(wf)
                 if wants:
                     extra = []

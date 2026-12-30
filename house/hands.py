@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import os
@@ -18,9 +19,12 @@ import urllib.request
 
 import conf
 import credit
+import edit_flow
 import eyes
+import faces
 import kids
 import store
+from sites import Say
 from engine import progress_text
 from toolbox import REMOTE, Gone, Stopped, house_say, text_of
 
@@ -28,6 +32,16 @@ IMG, VID, AUD = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"), (".mp4", ".w
 _PATH = re.compile(r"(?:[A-Za-z]:[\\/]|/)[^\"'<>|*?\r\n\t]{1,400}?\.(?:png|jpe?g|webp|gif|mp4|webm|mov|mp3|wav|m4a)(?![\w])", re.I)
 _URL = re.compile(r"https://[^\s\"'<>)\]}\\]+?\.(?:png|jpe?g|webp|gif|mp4|webm|mov|mp3|wav|m4a)(?:\?[^\s\"'<>)\]}\\]*)?(?![\w])", re.I)
 MAKES = {"comfy_image", "comfy_video", "comfy_edit"}
+image_flow = conf.old("image_flow")
+# 세 갈래: fast 빠르게(시안) · real 실사(보통, 가속 부품이 있으면 몇 걸음) · best 최고로(모든 걸음). 말씀이 단추보다 먼저다.
+_PACE = (("best", re.compile(r"최고\s*(?:화질|품질|로)|공들여|천천히\s*(?:제대로|그려)|오래\s*걸려도|납품")), ("fast", re.compile(r"빨리|빠르게|얼른|급하게|급해|대충|초안|시안(?!\s*(?:색|블루))")), ("real", re.compile(r"실사|진짜\s*(?:사진|사람)처럼")))
+_NOPE = re.compile(r"\s*(?:말고|아니|빼고)|\S{0,2}\s*(?:안|않|필요\s*없)")
+_LIMBS = re.compile(r"(?i)\b(?:full[- ]?body|head to toe|full[- ]?length|hands?|fingers?|feet|foot|barefoot|toes?|sandals?|legs?|sitting|kneeling|yoga|dancing|lying)\b|전신|손(?!님|수건|톱|잡이)|발(?!표|코니|레)|다리(?!미)|앉|누워|요가|춤|포즈")
+LIMBS = "anatomically correct body, each hand has five separate fingers, the left foot is on the left leg and the right foot on the right leg, big toes on the inner side, both feet turned the same way as the knees"
+LOOK_LIMBS = ("Look closely at the hands, legs and feet of the person in this image. hands: does every visible hand have five or fewer separate, naturally jointed fingers? feet: is every visible foot attached the natural way, "
+              "with the big toe on the inner side and the toes pointing the way the knee points (not a left foot on the right leg, not turned backwards)? legs: is the number of arms and legs right? Use null when it is hidden or you are not sure. "
+              'Answer with one JSON object only: {"hands": true or false or null, "feet": true or false or null, "legs": true or false or null}')
+SAMPLE = "photo portrait of a Korean woman in her early thirties, waist up, beige knit sweater, standing by a cafe window, soft morning light, natural skin texture, calm smile"
 LONG_SEC = 7 * 86400
 
 
@@ -92,7 +106,7 @@ class Shut(Exception):
 class Hands:
     def __init__(self, cfg, db, box, eng, slots, shop, cards, files, log, mask, home):
         self.cfg, self.db, self.box, self.eng, self.slots, self.shop, self.cards, self.files, self.log, self.mask, self.home = cfg, db, box, eng, slots, shop, cards, files, log, mask, home
-        self.picks = conf.old("model_slot")
+        self.picks, self.faces = conf.old("model_slot"), faces.Faces()
         try:      # 명령·크롬으로 받은 모델의 미성년 거르개 — 옛 앱의 것을 그대로(껍데기만 새로)
             self.models = conf.old("model_pick").ModelPick(self, kids.find, set(), conf.old("child_mark"))
         except Exception as e:  # noqa
@@ -165,6 +179,9 @@ class Hands:
         text = house_say(g, text_of(res) or str(sc.get("summary") or "(결과 글 없음)"), bool(res.get("isError")))
         try:
             media = self._media(g, name, text, sc, turn.get("t0") or time.time(), kids.words_in(args) + "\n" + str(turn.get("text") or ""))
+            drew = turn.pop("_drew", "")
+            if drew and media and media[0].get("kind") == "image":      # 표지가 없던 모델은 처음 그린 그림이 표지가 된다
+                self.shop.face(drew, media[0]["url"])
         except Shut as e:
             return {"ok": False, "text": str(e), "summary": str(e), "media": []}
         return {"ok": not res.get("isError"), "text": text, "summary": text if text == kids.SAY else house_say("comfy_hands", str(sc.get("summary") or text.split("\n")[0]), False), "media": [m["url"] for m in media], "files": media}
@@ -259,14 +276,98 @@ class Hands:
         toon = job == "toon" or bool(self.picks._TOON.search(s + " " + prompt))
         pick = now["image_art"] if toon else now["image_person"] if person else now["image_real"]
         pick = pick or now["image_real"]
+        said = self._named(a.pop("model", ""))      # 이번 한 번만 이 모델로(꽂아 둔 자리는 그대로)
+        pick = said or pick
+        want = image_flow.pick_ratio(s, a.get("aspect_ratio"))
+        a["aspect_ratio"] = ci.ratio_for({"_say": s, "aspect_ratio": want}, prompt, person)
+        pace = self.pace(s)
+        if pace == "fast" and job != "toon" and not said:
+            pick = self._quick() or pick
         words = [w for x in now["loras"] for w in [x.get("trigger")] if w and w.lower() not in prompt.lower()] if not a.get("loras") else []
         x = self._own(pick)
-        if x:      # 옛 그림 도구에 틀이 없는 계열이거나 틀을 새로 가져온 모델
-            return self._draw_own(x, dict(a, prompt=", ".join([*words, prompt])), turn, say)
-        call = dict(a, prompt=", ".join([*words, prompt]), _say=s, loras=self._loras(a))
-        if pick:
-            call["_pick"] = pick
-        return srv.call("comfy_image", call, turn["stop"], say)
+        face = self.faces.words(turn.get("cid"), prompt, s) if person and not toon and not now["loras"] and not a.get("loras") and self.cfg.get("vary_faces", True) else ""
+        whole = person and bool(_LIMBS.search(prompt + " " + s))      # 손이나 발이 보이는 사람
+        full = ", ".join([*words, prompt] + ([face] if face else []) + ([LIMBS] if whole else []))
+
+        def draw():
+            if x:      # 옛 그림 도구에 틀이 없는 계열이거나 틀을 새로 가져온 모델
+                return self._draw_own(x, dict(a, prompt=full), turn, say)
+            call = dict(a, prompt=full, _say=s, loras=self._loras(a), _hurry={"fast": 4, "real": 8}.get(pace, 0))
+            if pick:
+                call["_pick"] = pick
+            return srv.call("comfy_image", call, turn["stop"], say)
+        r = draw()
+        if whole and int(a.get("count") or 1) == 1 and self.cfg.get("limb_check", True) and not r.get("isError") and self._limbs(r, say) is False and not turn["stop"].is_set():
+            say("손발을 바로잡아 다시 그리는 중")
+            again = draw()
+            if not again.get("isError"):
+                r = again
+        if not r.get("isError"):
+            turn["_drew"] = x["key"] if x else str((r.get("structuredContent") or {}).get("model") or "")
+        return r
+
+    def _named(self, name) -> str:
+        """가진 그림 모델의 이름 → 열쇠. 없는 이름이면 빈 글(꽂아 둔 것으로)."""
+        if not name:
+            return ""
+        try:
+            x = self.shop.pick(name)
+        except Say:
+            return ""
+        return x["key"] if x["kind"] == "image" else ""
+
+    def sample(self, m, turn, say) -> str:
+        """이 그림 모델로 견본 한 장을 그려 표지로 건다. 잘 되면 빈 글, 아니면 까닭."""
+        a = {"prompt": SAMPLE, "subject": "person", "aspect_ratio": "3:4", "model": m["id"]}
+        t = dict(turn, text="", images=[], cid=0)
+        r = self.run({"group": "comfy_image", "name": "comfy_image"}, a, t, say)
+        turn["images"] = turn.get("images") or []
+        if r["ok"] and r["media"]:
+            self.shop.face(m["key"], r["media"][0], True)
+            return ""
+        if turn["stop"].is_set():
+            raise Stopped()
+        return r["summary"]
+
+    def pace(self, said="") -> str:
+        """이번 만들기의 갈래: 말씀 > 단추 > 실사."""
+        for k, rx in _PACE:
+            m = rx.search(str(said or ""))
+            if m and not _NOPE.match(said[m.end():]):
+                return k
+        got = self.db.get("draw_pace")
+        return got if got in ("fast", "real", "best") else "real"
+
+    def _quick(self) -> str:
+        """받아 둔 것 가운데 몇 걸음이면 그리는 모델(Z-Image Turbo). 없으면 빈 글(그림 도구가 고른다)."""
+        import flows
+        for x in self.shop.shelf(False):
+            if x["kind"] == "image" and re.search(r"(?i)z[\W_]*image", x["key"]) and re.search(r"(?i)turbo", x["key"]):
+                try:
+                    if not flows.lacking(self.shop.entry(x), self.shop.have):
+                        return x["key"]
+                except Exception:  # noqa
+                    continue
+        return ""
+
+    def _limbs(self, r, say) -> bool | None:
+        """나온 사람 그림의 손발이 바른가. 보는 모델이 없거나 모르겠으면 None(그대로 둔다)."""
+        n = next((i.get("name") if isinstance(i, dict) else i for i in (r.get("structuredContent") or {}).get("images") or []), "")
+        p = os.path.join(self.cfg["tools"]["images_dir"], os.path.basename(str(n or "")))
+        look = eyes.now
+        m = look.model() if look else ""
+        if not n or not m or not os.path.isfile(p):
+            return None
+        say("손과 발 살펴보는 중")
+        try:
+            with open(p, "rb") as f:
+                b = base64.b64encode(f.read()).decode()
+            o = self.eng.ollama("/api/chat", "POST", {"model": m, "stream": False, "think": False, "messages": [{"role": "user", "content": LOOK_LIMBS, "images": [b]}],
+                                                      "options": {"temperature": 0, "num_predict": 120, "num_ctx": int(self.cfg["num_ctx"]) if m == self.slots.now()["brain"] else 8192}, "keep_alive": self.cfg.get("keep_alive", -1)}, 120)
+            t = json.loads(re.search(r"(?s)\{.*\}", str((o.get("message") or {}).get("content") or "")).group(0))
+            return not (t.get("hands") is False or t.get("feet") is False or t.get("legs") is False)
+        except Exception:  # noqa — 못 봤으면 모르는 것
+            return None
 
     def _own(self, key):
         """이 모델은 새 집의 틀로 그리나. 아니면 None(옛 도구가 그대로 그린다)."""
@@ -362,7 +463,7 @@ class Hands:
             return {"isError": True, "content": [{"type": "text", "text": f"영상 모델이 아직 없습니다. comfy_setup(action=download_video_models, sets={lack[0]}) 로 받은 뒤 다시 부르세요."}]}
         out, text = None, list(p.get("notes") or [])
         for j in p["jobs"]:
-            r = srv.call("comfy_video", {"mode": j["mode"], "ratio": j["ratio"], "seconds": j["seconds"], "prompt": str(a.get("prompt") or s), "_image": img, "finish": bool(p.get("finish")), "loras": self._loras(a) if a.get("loras") else [], **pick}, stop, say)
+            r = srv.call("comfy_video", {"mode": j["mode"], "ratio": j["ratio"], "seconds": j["seconds"], "prompt": str(a.get("prompt") or s), "_image": img, "finish": bool(p.get("finish")), "_full": self.pace(s) == "best", "loras": self._loras(a) if a.get("loras") else [], **pick}, stop, say)
             if r.get("isError"):
                 return r
             text.append(text_of(r))
@@ -380,12 +481,32 @@ class Hands:
             return {"isError": True, "content": [{"type": "text", "text": "고칠 사진이 이 대화에 없습니다."}]}
         if eyes.refs(self._words(a, turn), [img]):
             return {"isError": True, "content": [{"type": "text", "text": kids.SAY}]}
+        got = edit_flow.find(self.shop, self.slots.now()["image_real"] or "")
+        if got:
+            return self._edit_own(got, img, a, turn, say)
         prep = conf.old("auto_prep")
         r = prep.ensure_edit_workflow(self.cfg["tools"], self.log)
         if not r["ok"]:
             return {"isError": True, "content": [{"type": "text", "text": prep.edit_fail_text(r["tried"])}]}
         a.pop("summary", None)
         return srv.call("comfy_edit", dict(a, _image=self._near(img, self.cfg["attach_dir"])), turn["stop"], say)
+
+    def _edit_own(self, got, img, a, turn, say) -> dict:
+        """받아 둔 고치기 모델로. 말씀하신 것만 바뀌고 나머지는 그대로 남는다."""
+        import draw
+        import flows
+        x, row = got
+        try:
+            wf = edit_flow.build(self.shop, x, row, [self.shop.runner.upload(img)], edit_flow.words(a.get("prompt")), image_size(img), hurry={"fast": 4, "real": 8}.get(self.pace(turn.get("text")), 0))
+            out = self.shop.runner.run(wf, turn["stop"], lambda t: say(t.replace("그리는 중", "고치는 중")))
+        except flows.Need as e:
+            return {"isError": True, "content": [{"type": "text", "text": str(e)}]}
+        except draw.Halt as e:
+            if e.code == "stop":
+                raise Stopped() from None
+            return {"isError": True, "content": [{"type": "text", "text": e.say}]}
+        n = [os.path.basename(p) for p in out]
+        return {"content": [{"type": "text", "text": f"「{x['name']}」 로 사진을 고쳤다: " + ", ".join(n)}], "structuredContent": {"summary": "고친 그림 1장", "images": [{"name": i} for i in n]}}
 
     def _do_comfy_setup(self, srv, a, turn, say):
         a.pop("summary", None)

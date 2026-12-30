@@ -112,6 +112,7 @@ class Voice:
     def tool(self, row):
         with self.lock:
             row["at"] = len(self.text)
+            t0 = time.time()
             self.tools.append(row)
         last = [0.0]
         out = lambda ev: self.app.bus.emit(self.cid, ev, dict(row, id=self.mid))      # noqa: E731
@@ -128,7 +129,7 @@ class Voice:
                 row.update(kv)
                 out("progress")
             else:
-                row.update(kv)
+                row.update(kv, sec=round(time.time() - t0, 1))      # 화면이 「그 일에 걸린 시간」으로 보인다
                 out("tool")
         return turn
 
@@ -267,6 +268,8 @@ class App:
         if new.get("tools") is not None:
             t = new["tools"]
             self.box.turn({x["id"]: x["on"] for x in t if isinstance(x, dict) and "id" in x} if isinstance(t, list) else t)
+        if new.get("draw_pace") in ("fast", "real", "best"):
+            self.db.set("draw_pace", new["draw_pace"])
         if new.get("brain"):
             ok, say, _job = self.shop.use(new["brain"])
             if not ok:
@@ -440,7 +443,7 @@ class App:
         else:
             ms, seq = [store.public(r) for r in self.db.msgs(cid)], self.bus.n
         c = self.db.conv(cid)
-        return {"id": cid, "title": c["title"] or "새 대화", "busy": bool(t), "messages": ms, "cards": self.cards.open(cid), "seq": seq}
+        return {"id": cid, "title": c["title"] or "새 대화", "busy": bool(t), "busy_for": round(time.perf_counter() - t["at"], 1) if t else None, "messages": ms, "cards": self.cards.open(cid), "seq": seq}
 
     # ---------------------------------------------------------------- 문
     def has_password(self) -> bool:
@@ -467,7 +470,7 @@ class App:
         out = {"setup": self.has_password(), "login": login, "title": self.hello()["name"]}
         if login:
             name = self.slots.now()["brain"]
-            out.update(brain={"name": name, "ok": self.eng.ok(), "pair": self.eng.pair(), "speed": self.db.getj("speed", None), "speeds": self.db.getj("speeds", {}) or {}}, tools=self.box.public(), hello=self.hello(), chrome=self.chrome.public(), human=[self.browser.public_ask(a) for a in list(self.browser.asks.values())])
+            out.update(brain={"name": name, "ok": self.eng.ok(), "pair": self.eng.pair(), "speed": self.db.getj("speed", None), "speeds": self.db.getj("speeds", {}) or {}}, draw_pace=self.db.get("draw_pace") or "real", tools=self.box.public(), hello=self.hello(), chrome=self.chrome.public(), human=[self.browser.public_ask(a) for a in list(self.browser.asks.values())])
         return out
 
 

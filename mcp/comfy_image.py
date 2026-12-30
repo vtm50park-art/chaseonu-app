@@ -777,6 +777,10 @@ def make_handlers(comfy: Comfy, workflow: str, out_dir: str, placeholder: str, t
             picked = dict(picked if isinstance(picked, dict) else {}, lora=", ".join(o["name"] for o in on))
             extras.append("lora")
         trigger = lora_trigger if lora and any(lora.lower() in o["name"].lower() for o in on) else ""
+        if args.get("_hurry"):      # 실사 모델을 가속 부품으로 몇 걸음에(없으면 그대로)
+            quick = image_flow.hurry_qwen(wf, model_list("loras"), int(args["_hurry"]))
+            if quick:
+                extras.append("hurry")
         # 11판: 비율 — 말이 없으면 사람 3:4 · 그 밖 1:1. 크기 칸을 못 찾으면 원래 크기로 그리고 사실대로 적는다
         ratio = ratio_for(args, prompt, person, count)
         size = image_flow.set_size(wf, ratio)
@@ -862,6 +866,7 @@ TOOLS = [
          "loras": {"type": "array", "description": "걸 LoRA(3개까지). 이름은 lora_list 에 있는 그대로", "items": {
              "type": "object", "properties": {"name": {"type": "string"}, "strength": {"type": "number", "description": "세기, 보통 0.6~1"}}}},
          "lora_force": {"type": "boolean", "description": "본부장님이 안 맞는 LoRA 를 「그래도 걸어」 하셨을 때만 true"},
+         "model": {"type": "string", "description": "이번 한 번만 쓸 그림 모델(shelf_list 의 이름). 보통은 비운다(꽂아 두신 것). 본부장님이 이름을 말씀하셨거나 알아서 고르라고 맡기셨을 때만"},
          "count": {"type": "integer", "description": "장 수 1~4"}},
                      "required": ["prompt", "subject"]}},
     {"name": "lora_list",

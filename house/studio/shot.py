@@ -7,6 +7,10 @@ import re
 import struct
 import zlib
 
+import conf
+
+image_flow = conf.old("image_flow")
+
 # 이름 → (화면 글, 문장으로 읽는 모델에게, 낱말로 읽는 모델에게)
 FRAMING = {
     "full": ("전신", "Full-length shot from head to toe: the whole body and both shoes are inside the frame, with clear space above the head and below the soles. The camera stands about five metres away", "(full body:1.3), (shoes visible:1.2), standing, wide shot, whole figure, space around subject"),
@@ -61,6 +65,8 @@ def hear(text) -> dict:
         out["ratio"] = f"{int(m.group(1))}:{int(m.group(2))}"
     elif re.search(r"정사각", t):
         out["ratio"] = "1:1"
+    elif image_flow.ratios_in(t)[1]:      # 미드폼용 · 숏폼용 · SNS용
+        out["ratio"] = image_flow.ratios_in(t)[1][0]
     elif re.search(r"세로로|쇼츠|릴스|세로\s*(?:사진|화면|비율)", t):
         out["ratio"] = "9:16"
     elif re.search(r"가로로|와이드\s*화면|가로\s*(?:사진|화면|비율)", t):

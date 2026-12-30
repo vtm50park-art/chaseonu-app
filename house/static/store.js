@@ -191,7 +191,7 @@ function paintItem(d, m) {
 
 /* 내 모델 --------------------------------------------------------------- */
 let shelf = [], sets = [], slotNow = null; const page = $('shelf'); let held = null;
-async function loadShelf() { try { const r = await api('/api/shelf'); shelf = arr(r.items || r); if (r.slots) slotNow = r.slots; } catch (e) {} arr(slotNow && slotNow.loras).forEach(l => { const m = shelf.find(x => usedBy(x).includes('loras') && (x.key === l.key || x.name === l.name)); if (m) m.strength = l.strength; }); }
+async function loadShelf() { try { const r = await api('/api/shelf'); shelf = arr(r.items || r); if (r.slots) slotNow = r.slots; } catch (e) {} setTimeout(cardMarks, 0); arr(slotNow && slotNow.loras).forEach(l => { const m = shelf.find(x => usedBy(x).includes('loras') && (x.key === l.key || x.name === l.name)); if (m) m.strength = l.strength; }); }
 async function loadSets() { try { sets = arr(await api('/api/sets')); } catch (e) { sets = []; } paintSets(); }
 const inSlot = s => shelf.filter(m => usedBy(m).includes(s) && !away.has(m.id)), away = new Set();
 const slotsFor = m => SLOTS.filter(s => s[3].includes(kid(m.kind)));
@@ -214,6 +214,7 @@ function cardMenu(m, n, at) {
   ss.forEach(s => used.includes(s[0]) ? s[0] !== 'brain' && it.push(['check', s[1] + '에서 빼기', () => unplug(m, s[0])]) : it.push([s[2], s[1], () => plug(m, s[0], s[0] === 'loras' ? { strength: m.strength ?? .8 } : {}).then(ok => ok && say(`${s[1]} 자리에 끼웠습니다`))]));
   if (kid(m.kind) === 'lora' && m.fits === false) { if (m.swap) it.push(['image', `${m.swap.name} 와 함께 끼우기`, () => plug(m, 'loras', { with: m.swap.id, strength: m.strength ?? .8 })]); else if (m.find) it.push(['store', '맞는 그림 모델 찾기', () => seek(kid(m.find.kind), m.find.q)]); }
   if (m.ask_kind) it.push(['brush', '계열 고르기', () => setTimeout(() => menu(at, FAMILY.map(f => ['', f, () => plug(m, ss[0][0], { kind: m.kind, family: f })])), 0)]);
+  if (kid(m.kind) === 'image') it.push(['image', '견본 새로 그리기', () => dispatchEvent(new CustomEvent('house:ask', { detail: `「${m.name}」 모델로 견본 한 장 그려서 표지로 걸어 줘` }))]);
   it.push(['', '모델'], ['pen', '이름 바꾸기', () => rename(m, n)], ['bin', '치우기', () => remove(m)]); menu(at, it);
 }
 let setText = '', setOn = false; // 적던 이름은 진열장이 새로 그려져도 남는다
@@ -230,7 +231,8 @@ function paintShelf() {
   if (page.contains(document.activeElement) && document.activeElement.matches('input:not([type=range])')) return;
   if (page.querySelector('input[type=range]:active') || held) return;
   const now = sigOf(); if (now === sig && page.firstChild) return; sig = now;
-  page.innerHTML = `<div class="inner"><div class="hall"><h1>내 모델</h1><p class="total">${list.length}개${sum ? ' · ' + size(sum) : ''}</p></div><div class="sets"></div><div class="bays"></div><div class="racks"></div></div>`;
+  page.innerHTML = `<div class="inner"><div class="hall"><h1>내 모델</h1><p class="total">${list.length}개${sum ? ' · ' + size(sum) : ''}</p>${list.some(m => kid(m.kind) === 'image' && !m.thumb) ? '<button class="ghost samples">견본 그리기</button>' : ''}</div><div class="sets"></div><div class="bays"></div><div class="racks"></div></div>`;
+  const sm = page.querySelector('.samples'); if (sm) sm.onclick = () => dispatchEvent(new CustomEvent('house:ask', { detail: '사진이 없는 그림 모델마다 견본을 한 장씩 그려서 표지로 걸어 줘' }));
   const bays = page.querySelector('.bays');
   SLOTS.forEach(([id, name, ic, kinds]) => {
     const ms = inSlot(id), multi = id === 'loras', m = ms[0];
@@ -270,7 +272,29 @@ function choose(slot, kinds, at, now) {
   if (now) slot !== 'brain' && it.push(['close', '빼기', () => unplug(now, slot)]); if (kinds[0] !== 'voice') it.push(['store', '창고에서 찾기', () => seek(kinds[0], '')]); menu(at, it);
 }
 
+// 대화 안의 모델 카드. 가진 것은 눌러서 끼우고, 창고 것은 눌러서 자세히 본다.
+function cards(list) {
+  const box = el('<div class="pickers" role="list"></div>');
+  list.forEach(c => {
+    const now = () => (c.mine && shelf.find(x => x.id === c.id)) || c, m = now();
+    const n = el(`<div class="picker" role="listitem"><button class="face-btn">${pic(m.thumb, m) || plate(m)}<span class="tag"></span><span class="foot"><b>${esc(m.name || m.ref)}</b><span class="nums"><i>${esc(kindRow(m.kind)[1])}</i>${m.base ? `<i>${esc(m.base)}</i>` : ''}${m.size ? `<i>${esc(size(m.size))}</i>` : ''}</span></span></button><button class="plugit"></button></div>`), b = n.lastChild;
+    n._mark = () => { const x = now(), u = c.mine ? usedBy(x).map(s => (SLOTS.find(y => y[0] === s) || [])[1]).filter(Boolean) : []; n.classList.toggle('on', !!u.length); const t = n.querySelector('.tag'); t.textContent = u.join(', '); t.hidden = !u.length; b.textContent = c.mine ? (u.length ? '자리 바꾸기' : '끼우기') : c.have || hits.some(h => h.ref === c.ref && h.have) ? '이미 있음' : '받기'; };
+    const act = async () => {
+      if (!c.mine) { showItem(c); return; }
+      if (!shelf.length) await loadShelf(); const x = shelf.find(y => y.id === c.id); if (!x) { toast('지금은 없는 모델입니다'); return; }
+      const ss = slotsFor(x), used = usedBy(x), put = s => plug(x, s[0], s[0] === 'loras' ? { strength: x.strength ?? .8 } : {}).then(ok => ok && toast(`${x.name} · ${s[1]} 자리에 끼웠습니다`));
+      if (ss.length === 1 && !used.length) { put(ss[0]); return; }
+      menu(b, ss.map(s => used.includes(s[0]) ? ['check', s[1] + '에서 빼기', () => unplug(x, s[0])] : [s[2], s[1] + ' 자리에', () => put(s)]));
+    };
+    n.firstChild.onclick = () => { const x = now(); if (!c.mine) showItem(c); else if (here(x.thumb)) dispatchEvent(new CustomEvent('house:zoom', { detail: { url: x.thumb, name: x.name } })); else act(); };
+    b.onclick = act; n._mark(); box.append(n);
+  });
+  return box;
+}
+const cardMarks = () => document.querySelectorAll('.picker').forEach(n => n._mark && n._mark());
+
 export const Store = {
+  cards,
   start() { tries = 0; stream(); loadShelf(); },
   stop() { if (es) es.close(); es = null; clearTimeout(stream.t); J.clear(); paintJobs(); view = ''; },
   async open(v) { view = v; if (v === 'store') { if (!built) buildStore(); if (matchMedia('(hover:hover)').matches) store.querySelector('.hunt input').focus({ preventScroll: true }); } else if (v === 'shelf') { paintShelf(); await loadShelf(); paintShelf(); loadSets(); } }

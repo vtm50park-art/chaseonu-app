@@ -610,6 +610,14 @@ class Store(Sites, fit.Fit):
         self.emit("shelf", {})
         return next(y for y in self.public() if y["id"] == x["id"])
 
+    def face(self, key, url, over=False):
+        """모델의 표지 그림. 이미 있으면 그대로 두고(over 면 바꾼다), 파일 이름만 알아도 찾는다."""
+        k = str(key or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+        x = next((y for y in self.shelf(False) if k and y["key"].rsplit("/", 1)[-1].lower() == k), None)
+        if x and url and (over or not x["thumb"]):
+            self._label_set(x["id"], {"thumb": url})
+            self.emit("shelf", {})
+
     def _label_set(self, i, new):
         r = self.db.one("SELECT meta FROM shelf WHERE id=?", (i,))
         self.db.x("INSERT INTO shelf(id,meta) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET meta=excluded.meta", (i, json.dumps(dict(json.loads(r["meta"]) if r else {}, **new), ensure_ascii=False)))

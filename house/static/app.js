@@ -1,5 +1,6 @@
 // 대화 화면과 집의 뼈대.
 import { icon } from './icons.js';
+import { doing, doingOf, span } from './doing.js';
 import { blocks, esc } from './md.js';
 import { $, el, api, arr, small, creditCard, menu, closeMenu, toast, say, clip, kindOf, nameOf, upload, size, icons, coarse, phone } from './ui.js';
 import { Store } from './store.js';
@@ -49,7 +50,7 @@ async function boot() {
   S.state = st; if (st.hello && st.hello.call_me) { try { localStorage.setItem('house.call', st.hello.call_me); } catch (e) {} houseLook.paint(); }
   if (!st.login) return gate(!st.setup);
   $('gate').hidden = true; app.hidden = false;
-  paintBrain(); Store.start(); await Decor.load(); frame(); Seen.start(st);
+  paintBrain(); paintPace(); Store.start(); await Decor.load(); frame(); Seen.start(st);
   await loadConvs(); route(); Meet.maybe();
 }
 function paintBrain() {
@@ -71,6 +72,12 @@ function flipMenu(e) {
     try { await api('/api/settings', 'PUT', p.some(y => y.name === b.name) ? { flip: true } : { brain: x.name }); S.state = await api('/api/state'); } catch (err) { toast(err.message); } at.classList.remove('turning'); paintBrain();
   }]), ['gear', '두뇌 더 보기', settings]]);
 }
+
+// 그림과 영상의 갈래. 말씀에 「빨리 · 실사로 · 최고 화질로」 가 있으면 그 말씀이 먼저다.
+const PACE = [['fast', '빠르게', '시안용, 가장 빠름'], ['real', '실사', '보통 때'], ['best', '최고로', '오래 걸려도 공들여']];
+const paceNow = () => PACE.find(x => x[0] === (S.state || {}).draw_pace) || PACE[1];
+const paintPace = () => { $('pace').lastElementChild.textContent = paceNow()[1]; };
+$('pace').onclick = () => menu($('pace'), PACE.map(([k, t, d]) => [k === paceNow()[0] ? 'check' : 'image', `${t} · ${d}`, async () => { try { await api('/api/settings', 'PUT', { draw_pace: k }); S.state.draw_pace = k; paintPace(); } catch (e) { toast(e.message); } }]));
 
 /* 길: #/ · #/c/번호 · #/store · #/shelf · #/look ------------------------- */
 const ROOMS = { teach: Teach, studio: Studio, bench: Bench, archive: Archive, books: Books };
@@ -173,10 +180,10 @@ async function connect() {
   if (!live()) return;
   return new Promise(ready => {
     const es = stream = new EventSource(`/api/convs/${encodeURIComponent(id)}/events?after=${seq}`);
-    es.onopen = () => { if (live()) { tries = 0; line(''); ready(); } };
+    es.onopen = () => { beat = Date.now(); if (live()) { tries = 0; line(''); ready(); } }; es.addEventListener('ping', () => { beat = Date.now(); });
     es.onerror = e => { if (e.data !== undefined) return; es.close(); retry(); };
     for (const k of ['text', 'think', 'tool', 'progress', 'note', 'credit', 'done', 'title', 'error', 'page', 'human'])
-      es.addEventListener(k, e => { if (e.data === undefined || !live()) return; const n = +e.lastEventId || 0; if (n && n <= seq) return; let d = {}; try { d = JSON.parse(e.data); } catch (x) {} if (syncing) early.push([k, d, n]); else { if (n) seq = n; event(k, d); } });
+      es.addEventListener(k, e => { if (e.data === undefined || !live()) return; beat = Date.now(); const n = +e.lastEventId || 0; if (n && n <= seq) return; let d = {}; try { d = JSON.parse(e.data); } catch (x) {} if (syncing) early.push([k, d, n]); else { if (n) seq = n; event(k, d); } });
   });
 }
 addEventListener('online', () => { if (S.id && !app.hidden) connect(); });
@@ -202,6 +209,7 @@ async function sync() {
     first = Math.max(0, Math.min(first && first < V.length ? first : V.length - CHUNK, V.length - CHUNK));
     lay(); cards.forEach(credit);
     if (c.title) { const x = S.convs.find(k => k.id === id); if (x && x.title !== c.title) { x.title = c.title; paintRooms(); } else if (!x) loadConvs(); paintTitle(); }
+    if (c.busy && c.busy_for != null) began = Date.now() - c.busy_for * 1000;
     setBusy(!!c.busy);
     const e = early; early = []; syncing = null; e.forEach(([k, d, n]) => { if (n && n <= seq) return; if (n) seq = n; event(k, d); });
     settle();
@@ -215,20 +223,21 @@ function current(id) {
   return v;
 }
 function event(k, d) {
-  if (k === 'text' || k === 'think') { const v = current(d.id); v.m[k] = (v.m[k] || '') + (d.delta || ''); v.now = k; setBusy(true); if (run && run.lastElementChild.textContent) run.lastElementChild.textContent = ''; dirty(v); }
+  if (k !== 'progress') Promise.resolve().then(pace);
+  if (k === 'text' || k === 'think') { const v = current(d.id); v.m[k] = (v.m[k] || '') + (d.delta || ''); v.now = k; setBusy(true); hint = ''; dirty(v); }
   else if (k === 'tool') {
     let v = V.find(x => x.m.id === d.id && x.m.role === 'assistant');
     if (!v) { const l = V[V.length - 1]; v = l && l.m.role === 'assistant' && S.busy && d.message === undefined && !d.id ? l : current(d.id); }
     const ts = v.m.tools || (v.m.tools = []); let t = null;
     if (d.state !== 'start') t = ts.findLast(x => x.name === d.name && x.state === 'start');
-    if (t) Object.assign(t, { label: d.label || t.label, state: d.state, summary: d.summary || t.summary, media: arr(d.media) });
+    if (t) Object.assign(t, { label: d.label || t.label, state: d.state, summary: d.summary || t.summary, media: arr(d.media), models: arr(d.models), sec: d.sec });
     else ts.push({ name: d.name, label: d.label, state: d.state, summary: d.summary, media: arr(d.media), at: d.at ?? (v.m.text || '').length });
     v.now = 'tool'; if (d.state === 'start') setBusy(true); dirty(v);
   }
   else if (k === 'progress') { const v = V.find(x => x.m.id === d.id), t = v && arr(v.m.tools).findLast(x => x.name === d.name && x.state === 'start'); if (t) { t.summary = d.summary || t.summary; dirty(v); } }
-  else if (k === 'note') { setBusy(true); if (run) run.lastElementChild.textContent = d.text || ''; }
+  else if (k === 'note') { setBusy(true); hint = d.text || ''; pace(); }
   else if (k === 'credit') credit(d.card || d);
-  else if (k === 'human') Seen.human(d.human);
+  else if (k === 'human') { handed = !!d.human; Seen.human(d.human); }
   else if (k === 'page') { Seen.page(d); V.forEach(v => v.now && dirty(v)); }
   else if (k === 'title') loadConvs().then(paintTitle);
   else if (k === 'done') { setBusy(false); V.forEach(v => { if (v.now) { v.now = ''; dirty(v); } }); say('답을 마쳤습니다'); sync().then(() => { loadConvs().then(paintTitle); nextUp(); }); }
@@ -250,13 +259,12 @@ function mount(v) {
   const i = V.indexOf(v); if (i < first) return;
   if (!v.el) { v.el = build(v); if (v.m.role === 'assistant') fill(v); }
   let nx = null; for (let j = i + 1; j < V.length; j++) if (V[j].el && V[j].el.parentNode === thread) { nx = V[j].el; break; }
-  nx = nx || (run && run.parentNode ? run : null);
   if (v.el.nextSibling !== nx || v.el.parentNode !== thread) thread.insertBefore(v.el, nx);
   stage.classList.toggle('empty', !S.id && !V.length);
 }
 function lay() {
   const want = new Set(V.slice(first).map(v => v.el).filter(Boolean));
-  [...thread.children].forEach(n => { if (n !== run && !want.has(n)) n.remove(); });
+  [...thread.children].forEach(n => { if (!want.has(n)) n.remove(); });
   for (let i = V.length - 1; i >= first; i--) { const v = V[i]; if (v.el && v.m.role === 'assistant') fill(v); mount(v); }
 }
 function user(v) {
@@ -289,6 +297,7 @@ function fill(v) {
     const g = []; while (i < ts.length && ts[i].at === at && !ts[i].c) g.push(ts[i++]);
     want.push(['g' + g[0].i, p => steps(p, g.map(x => x.t), v, g[0].i)]);
     const med = g.flatMap(x => arr(x.t.media)).filter(Boolean); if (med.length) want.push(['m' + g[0].i, p => { const key = JSON.stringify(med); if (p && p.dataset.key === key) return p; const n = media(med.map(u => typeof u === 'string' ? { url: u } : u)); n.dataset.key = key; return n; }]);
+    const ms = g.flatMap(x => arr(x.t.models)); if (ms.length) want.push(['k' + g[0].i, p => { const key = ms.map(x => x.id || x.ref).join(); if (p && p.dataset.key === key) return p; const n = Store.cards(ms); n.dataset.key = key; return n; }]);
   }
   words(txt.slice(pos));
   if (m.error) want.push(['e', p => { p = p || el('<div class="note"></div>'); p.textContent = m.error; return p; }]);
@@ -313,18 +322,19 @@ function steps(p, ts, v, base) {
   ts.forEach((t, i) => {
     let r = p.children[i];
     if (!r) {
-      r = el(`<div class="step"><button aria-expanded="false"><span class="dot"></span><b></b><span class="sum"></span>${icon('chev')}</button></div>`);
+      r = el(`<div class="step"><button aria-expanded="false"><span class="dot"></span><b></b><span class="sum"></span><span class="took"></span>${icon('chev')}</button></div>`);
       r.firstChild.onclick = () => { const o = r.querySelector(':scope>.more'); if (o) { o.remove(); } else r.firstChild.after(detail(r._t)); r.firstChild.setAttribute('aria-expanded', !o); };
       p.append(r);
     }
     r._t = t; const st = t.state === 'start' && !S.busy ? 'fail' : t.state, sum = String(t.summary || '').replace(/\s+/g, ' ').slice(0, 240);
     if (r.dataset.st !== st) { r.dataset.st = st; r.className = 'step ' + st; r.querySelector('.dot').innerHTML = st === 'start' ? '<em></em>' : icon(st === 'fail' ? 'close' : 'check'); }
-    r.querySelector('b').textContent = t.label || t.name || '도구'; r.querySelector('.sum').textContent = sum || (st === 'start' ? '하는 중' : '');
+    r.querySelector('b').textContent = t.label || t.name || '도구'; r.querySelector('.sum').textContent = sum || (st === 'start' ? doingOf(t) : '');
+    r.querySelector('.took').textContent = st !== 'start' && t.sec >= 1 ? span(t.sec) : '';
     const o = r.querySelector(':scope>.more'); if (o) o.replaceWith(detail(t)); Seen.step(r, t);
   });
   while (p.children.length > ts.length) p.lastChild.remove(); return p;
 }
-const detail = t => el(`<div class="more"><code>${esc(t.name || '')} · ${t.state === 'start' ? '하는 중' : t.state === 'fail' ? '멈춤' : '됨'}</code>${esc(t.summary || '')}</div>`);
+const detail = t => el(`<div class="more"><code>${esc(t.name || '')} · ${t.state === 'start' ? doingOf(t) : t.state === 'fail' ? '멈춤' : '됨'}</code>${esc(t.summary || '')}</div>`);
 
 function media(list) {
   list = list.filter(f => f && f.url); const vis = list.filter(f => /image|video/.test(kindOf(f.url, f.kind)));
@@ -334,7 +344,7 @@ function media(list) {
     if (k === 'image') {
       const p = el(`<figure class="pic"><button type="button" aria-label="크게 보기"><img src="${small(u, 720)}" alt="${esc(nm)}" decoding="async"></button><a class="ib" href="${u}" download="${esc(nm)}" aria-label="내려받기">${icon('save')}</a></figure>`);
       p.firstChild.onclick = () => zoom(list.filter(x => kindOf(x.url, x.kind) === 'image'), f); n.append(p);
-    } else if (k === 'video') n.append(el(`<figure class="pic"><video src="${u}" controls playsinline preload="metadata"></video></figure>`));
+    } else if (k === 'video') n.append(el(`<figure class="pic"><video src="${u}" controls playsinline preload="metadata"></video><a class="ib" href="${u}" download="${esc(nm)}" aria-label="내려받기">${icon('save')}</a></figure>`));
     else if (k === 'audio') n.append(el(`<audio class="full" src="${u}" controls preload="metadata"></audio>`));
     else n.append(el(`<div class="full"><a class="paper" href="${u}" download="${esc(nm)}">${icon('file')}<span>${esc(nm)}</span></a></div>`));
   });
@@ -371,12 +381,25 @@ thread.addEventListener('click', async e => {
 });
 
 /* 말씀 */
+let began = 0, beat = 0, hint = '', handed = false, part = { key: '', at: 0 }, beatTimer = 0;
 function setBusy(b) {
   const was = S.busy; S.busy = b; $('stop').hidden = !b;
-  if (b && !run) { run = el('<div id="run" role="img" aria-label="답하는 중"><i></i><span></span></div>'); thread.append(run); }
-  if (!b && run) { run.remove(); run = null; }
+  if (b && !was) { if (!began) began = Date.now(); beat = Date.now(); part = { key: '', at: 0 }; }
+  if (b && !run) { run = el('<div id="run"><i aria-hidden="true"></i><b role="status"></b><span></span><time></time></div>'); $('dock').insertBefore(run, $('say')); clearInterval(beatTimer); beatTimer = setInterval(pace, 100); }
+  if (!b) { began = 0; hint = ''; handed = false; if (run) { run.remove(); run = null; clearInterval(beatTimer); } }
   if (was && !b) V.forEach(v => v.m.role === 'assistant' && v.el && fill(v));
-  goState(); settle();
+  if (b) pace(); goState(); settle();
+}
+// 상태 줄: 하는 일 · 진행 · 그 일에 걸린 시간 · 모두 걸린 시간. 집에서 소식(15초마다 한 번은 온다)이 끊기면 줄도 멈추고 다시 잇는다.
+function pace() {
+  if (!run || !S.busy) return; const now = Date.now(), lost = now - beat > 40000, last = V.findLast(x => x.m.role === 'assistant' && x.m.tools), u = V.findLast(x => x.m.role === 'user');
+  const mine = last && V.indexOf(last) > V.indexOf(u) ? last : null, d = doing(mine && mine.m, mine && mine.now, (u && u.m.text) || '');
+  if (handed) Object.assign(d, { say: '한 번 눌러 주시길 기다리는 중', more: '', key: 'h' }); else if (V.some(x => (x.credit && x.credit.state === 'wait') || (x.cards || []).some(c => c.state === 'wait'))) Object.assign(d, { say: '승인 기다리는 중', more: '', key: 'c' });
+  if (part.key !== d.key) part = { key: d.key, at: part.key ? now : 0 };
+  const say = lost ? '연결을 다시 잇는 중' : d.say, more = lost ? '' : d.more || hint, [bar, b, s, t] = run.children, put = (n, x) => { if (n.textContent !== x) n.textContent = x; };
+  put(b, say); put(s, [more, part.at && !lost && part.at - began > 2000 ? span((now - part.at) / 1000) : ''].filter(Boolean).join(' · ')); put(t, span((now - began) / 1000)); t.title = '말씀하신 뒤 지난 시간';
+  run.classList.toggle('lost', lost); if (!lost) bar.style.setProperty('--x', (now / 1500 % 1).toFixed(3));
+  if (lost && now - (pace.t || 0) > 8000) { pace.t = now; connect(); }
 }
 function goState() { $('go').disabled = !(text.value.trim() || S.files.length); $('go').setAttribute('aria-label', S.busy ? '다음 말씀으로 두기' : '보내기'); }
 function grow() { text.style.height = 'auto'; text.style.height = Math.max(text.scrollHeight, 0) + 'px'; }
@@ -549,6 +572,8 @@ let pt = 0; const keepPersona = () => { clearTimeout(pt); if (conf && $('persona
 $('persona').oninput = () => { clearTimeout(pt); pt = setTimeout(keepPersona, 900); }; $('persona').onblur = keepPersona;
 $('settings').addEventListener('close', keepPersona);
 $('settings').addEventListener('click', e => { if (e.target === $('settings')) $('settings').close(); });
+addEventListener('house:zoom', e => zoom([e.detail], e.detail));
+addEventListener('house:ask', e => { if (S.busy && S.id) { toast('지금 하는 일이 끝난 뒤에 눌러 주세요'); return; } location.hash = S.id ? '#/c/' + S.id : '#/'; setTimeout(() => post(e.detail, []), 120); });
 addEventListener('house:keys', () => settings().then(() => { const k = $('setKeys'); k.scrollIntoView({ block: 'center' }); const i = k.querySelector('input'); i && i.focus(); }));
 $('setClose').onclick = () => $('settings').close(); $('setBtn').onclick = () => { app.classList.remove('drawer'); settings(); }; $('brainBtn').onclick = flipMenu;
 $('again').onclick = () => { $('settings').close(); go('#/'); Meet.open(); };

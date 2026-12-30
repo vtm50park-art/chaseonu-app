@@ -260,3 +260,13 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 @container stage (max-width:759.9px){#meet{width:100%;padding:0 12px calc(12px + var(--sb))}:root[data-face=big].meeting .empty #portrait{flex-basis:calc(46dvh + 30px)}}
 @container stage (max-width:520px){:root[data-face=big].meeting .empty #portrait{margin-top:0;flex-basis:calc(50dvh + 10px)}}
 #bg.lift>*{-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+
+/* 대화 안의 모델 카드 */
+.pickers{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px;margin:4px 0 16px}
+.picker{position:relative;display:flex;flex-direction:column;border-radius:var(--r);overflow:hidden;background:var(--up);border:1px solid var(--line)}
+.picker.on{border-color:var(--gold-t)}
+.picker .face-btn{position:relative;display:block;width:100%;aspect-ratio:3/4;overflow:hidden;text-align:left}
+.picker .face-btn img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.picker .plugit{height:44px;border-top:1px solid var(--line);font-weight:560;color:var(--gold-t)}
+.hall .samples{grid-column:1/-1;justify-self:start}
+@media (hover:hover){.picker .plugit:hover{background:var(--up2)}}

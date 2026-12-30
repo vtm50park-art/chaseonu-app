@@ -83,7 +83,7 @@ const move = (a, b) => { const l = B.chapters.map(c => ({ id: c.id })); l.splice
 /* 오른쪽: 차선우에게 */
 function right() {
   const D = q('.bk-do'); if (!B) return; const act0 = D.contains(document.activeElement) && document.activeElement.dataset.k; const had = D.querySelector('[data-k=ask]') ? D.querySelector('[data-k=ask]').value : '';
-  if (run) { D.innerHTML = `<div class="bk-run"><p><i></i><b>${esc(note || '쓰는 중')}</b></p><button class="ghost" data-a="stop">${icon('stop')}멈춤</button></div>`; return; }
+  if (run) { D.innerHTML = `<div class="bk-run"><p><i></i><b>${esc(note || '집필하는 중')}</b></p><button class="ghost" data-a="stop">${icon('stop')}멈춤</button></div>`; return; }
   if (side === 'bible') {
     const b = B.bible || {}, one = arr(b.people); D.innerHTML = `<h3>인물</h3><div class="pp">${one.map((x, i) => person(x, i)).join('')}</div><button class="ghost" data-a="addpp">${icon('plus')}인물 더하기</button>${[['world', '세계'], ['rules', '규칙'], ['threads', '떡밥'], ['note', '그 밖']].map(([k, t]) => `<label class="bx"><h3>${t}</h3><textarea rows="3" data-b="${k}">${esc(flat(b[k]))}</textarea></label>`).join('')}<label class="bx"><h3>문체</h3><textarea rows="2" data-b="style">${esc(B.style || '')}</textarea></label><div class="acts"><button class="solid" data-a="mkbible">설정집 채우기</button><button class="ghost" data-a="back">닫기</button></div>`;
     D.onchange = keepBible; return;
