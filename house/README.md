@@ -33,6 +33,7 @@ powershell -ExecutionPolicy Bypass -File house\start.ps1
 | `engine.py` `slots.py` | 두뇌와 그림 엔진, 자리와 한 벌 |
 | `look.py` `learn.py` `persona.md` | 꾸밈, 배운 것, 바탕 성격 글 |
 | `chrome.py` `chrome_hand.py` `chrome_page.js` `chrome_ext/` | 전용 크롬 잇기, 보고 누르는 손, 화면마다 올리는 눈, 크롬에 넣는 확장 |
+| `follow/` | 화면 녹화를 보고 순서를 익혀 크롬에서 따라 하기 |
 | `small.py` | 줄인 그림 |
 | `kids.py` `eyes.py` | 아이 지키는 줄: 글, 나온 그림과 참고 그림 |
 | `credit.py` | 유료 크레딧 카드 |

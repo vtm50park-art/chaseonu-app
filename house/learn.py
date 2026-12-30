@@ -13,7 +13,7 @@ import conf
 import kids
 import store
 
-KINDS = {"taste": "취향", "way": "일하는 법", "remember": "기억할 것", "folder": "자료"}
+KINDS = {"taste": "취향", "way": "일하는 법", "remember": "기억할 것", "folder": "자료", "steps": "하는 순서"}
 SOURCES = {"owner": "가르쳐 주신 것", "self": "스스로 배운 것"}
 _WORD = re.compile(r"[가-힣]+|[a-z0-9]+")
 _TEXTY = {".txt", ".md", ".csv", ".json", ".html", ".htm", ".log", ".yaml", ".yml", ".srt", ".py", ".js", ".ini"}
@@ -34,6 +34,7 @@ def grams(t: str) -> list:
 class Learn:
     def __init__(self, db, emit, log):
         self.db, self.emit, self.log, self.lock = db, emit, log, threading.Lock()
+        self.way = None      # 보고 따라 하기 방(follow)이 붙으면: 녹화와 하는 순서를 맡는다
 
     # grams.rowid: 배운 것 = id × 2, 자료 조각 = id × 2 + 1
     def _index(self, rowid, text):
@@ -46,7 +47,10 @@ class Learn:
                  "files": n.get(r["id"], 0), "time": r["created_at"]} for r in self.db.q("SELECT * FROM learned ORDER BY id DESC")]
 
     def add(self, text="", kind="remember", source="owner", path="") -> dict:
-        text, path, kind = str(text or "").strip()[:4000], str(path or "").strip().strip('"'), kind if kind in KINDS else "remember"
+        text, path, kind = str(text or "").strip()[:8000 if kind == "steps" else 4000], str(path or "").strip().strip('"'), kind if kind in KINDS else "remember"
+        if self.way and (kind == "steps" or path and self.way.film(path)):
+            return self._way(text, path, source)
+        kind = "way" if kind == "steps" else kind
         if path:
             if not os.path.exists(path):
                 raise ValueError("그 자리에 폴더나 파일이 없습니다")
@@ -67,10 +71,40 @@ class Learn:
         self.emit("learned", {})
         return next(x for x in self.list() if x["id"] == i)
 
+    def _way(self, text, path, source) -> dict:
+        if path and not os.path.isfile(path):
+            raise ValueError("그 자리에 녹화 파일이 없습니다")
+        text = self.way.hide(text or os.path.basename(path))
+        if not text:
+            raise ValueError("하는 순서를 적거나 녹화를 넣어 주세요")
+        if kids.sexual_minor(text, 80):
+            raise ValueError(kids.SAY)
+        old = self.db.one("SELECT id FROM learned WHERE kind='steps' AND text=?", (text,))
+        i = old["id"] if old else self.db.x("INSERT INTO learned(kind,text,source,path,created_at) VALUES('steps',?,?,'',?)", (text, source if source in SOURCES else "owner", store.now()))
+        self.way.take(i, text, os.path.abspath(path) if path else "")
+        return next(x for x in self.list() if x["id"] == i)
+
+    def set(self, i, text=None, state=None, words=""):
+        """보고 따라 하기 방이 적는 자리. words = 말씀과 견줄 글(이름과 언제 쓰는지)."""
+        if text is not None:
+            self.db.x("UPDATE learned SET text=? WHERE id=?", (text, i))
+            if self.db.one("SELECT 1 FROM learned WHERE id=?", (i,)):
+                self._index(i * 2, words or text)
+        if state is not None:
+            self._state(i, state)
+        self.emit("learned", {})
+
     def edit(self, i, new: dict) -> dict | None:
         r = self.db.one("SELECT * FROM learned WHERE id=?", (i,))
         if not r:
             return None
+        if r["kind"] == "steps" and self.way:
+            text = self.way.hide(str(new.get("text") or r["text"]).strip()[:8000])
+            if kids.sexual_minor(text, 80):
+                raise ValueError(kids.SAY)
+            self.db.x("UPDATE learned SET text=? WHERE id=?", (text, i))
+            self.way.take(i, text)
+            return next(x for x in self.list() if x["id"] == i)
         text, kind = str(new.get("text") or r["text"]).strip()[:4000], new.get("kind") if new.get("kind") in KINDS and not r["path"] else r["kind"]
         self.db.x("UPDATE learned SET text=?, kind=? WHERE id=?", (text, kind, i))
         if not r["path"]:
@@ -164,7 +198,9 @@ class Learn:
                 p = self.db.one("SELECT * FROM learned WHERE id=?", (r["i"] // 2,))
                 if not p:
                     continue
-                line = "- " + re.sub(r"\s+", " ", p["text"])[:300]
+                line = self.way.hint(p) if p["kind"] == "steps" and self.way else "- " + re.sub(r"\s+", " ", p["text"])[:300]
+                if not line:
+                    continue
             if used + len(line) > room:
                 continue
             out.append(line)

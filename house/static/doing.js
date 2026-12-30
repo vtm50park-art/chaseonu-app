@@ -6,6 +6,7 @@ const T = [
   [/^book/, '집필하는 중'], [/^bench_export/, '영상 내보내는 중'], [/^bench_shots|^(studio|comfy|make)_video|(text|image|omni)\w*_video|generate_video|video_recast|avatar_video/, '영상 만드는 중'],
   [/^(bench|motion)_|^video_|^audio_loudnorm|^image_concat/, '편집하는 중'], [/^(studio_change|comfy_edit)|^image_(crop|resize|convert)|image_to_image/, '그림 고치는 중'], [/^(studio_make|comfy_image|draw_)|generate_image|text_to_image/, '그림 그리는 중'], [/^studio_compare/, '견주는 중'],
   [/music/, '음악 만드는 중'], [/tts|speech|voice|sound|generate_audio/, '소리 만드는 중'], [/transcribe/, '받아 적는 중'], [/^(store_get|result_download|drive_download|comfy_setup|comfy_install|brain_model)/, '내려받는 중'], [/_upload$/, '파일 올리는 중'],
+  [/^way_learn/, '보고 익히는 중', 'g'], [/^way_do/, '따라 하는 중'],
   [/^pc_write/, '파일 쓰는 중'], [/^pc_run/, 'PC 에서 일하는 중'], [/^learn_add/, '배우는 중'], [/^look_/, '방 꾸미는 중'], [/^self_|^tool_make/, '도구 손보는 중'],
 ];
 const hit = t => T.find(x => x[0].test(t.name || ''));

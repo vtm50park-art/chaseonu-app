@@ -215,6 +215,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 .lesson{break-inside:avoid;margin-bottom:16px;padding:18px 20px 10px;border-radius:var(--r);background:var(--glass);border:1px solid var(--line);position:relative;overflow:hidden;transition:border-color .15s}
 .lesson .k{font-size:.82rem;font-weight:620;color:var(--gold-t)}
 .lesson p{margin:5px 0 8px;font-size:1.07rem;line-height:1.62;letter-spacing:-.015em;white-space:pre-wrap;overflow-wrap:anywhere}
+.lesson mark{background:none;color:var(--gold-t);text-decoration:underline dotted;text-underline-offset:4px}
 .lesson p .i{display:inline-block;vertical-align:-4px;margin-right:7px;color:var(--gold-t)}
 .lesson footer{display:flex;align-items:center;margin-right:-8px}.lesson footer span{flex:1;font-size:.84rem;color:var(--dim)}
 .lesson footer .i{width:18px;height:18px}.lesson .area{margin:8px 0;min-height:90px}

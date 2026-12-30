@@ -162,6 +162,7 @@ async function run(browser, w, h) {
   });
   await step('가르치기', async () => {
     await nav('[data-go=teach]'); await p.waitForSelector('.lesson'); await shot('가르치기'); await p.fill('.tell textarea', '새 약속 하나'); await p.click('.tell .solid'); await p.waitForSelector('.lesson:has-text("새 약속 하나")'); await p.locator('.lesson:has-text("새 약속") [aria-label=고치기]').click(); await p.fill('.lesson textarea', '고친 약속'); await p.press('.lesson textarea', 'Enter'); await p.waitForSelector('.lesson p:text-is("고친 약속")');
+    await p.click('[data-w=steps]'); await p.fill('.tell textarea', '표 받기\n1. 누르기 「표」\n2. 받기 「저장」 (확실하지 않음)'); await p.click('.tell .solid'); await p.waitForSelector('.lesson:has-text("표 받기") mark:has-text("저장")'); await shot('하는순서'); await p.locator('.lesson:has-text("표 받기") [aria-label=지우기]').click();
     await p.setInputFiles('.tell input[type=file]', { name: '자료.txt', mimeType: 'text/plain', buffer: Buffer.from('자료') }); await p.waitForSelector('.lesson:has-text("자료.txt"):not(.busy)'); await p.click('[data-tab=self]'); assert.equal(await p.locator('.lesson').count(), 2); await p.click('[data-tab=""]'); await p.locator('.lesson:has-text("고친 약속") [aria-label=지우기]').click(); await p.waitForSelector('.lesson:has-text("고친 약속")', { state: 'detached' }); await p.locator('.back button').last().click(); await p.waitForSelector('.lesson:has-text("고친 약속")');
   });
   await step('인테리어: 여섯 벌 · 막대 · 되돌리기 · 저장 · 말로 바꾸기', async () => {
